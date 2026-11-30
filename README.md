@@ -2,6 +2,9 @@
 
 App statica (`index.html`) + Serverless API (`/api/workouts`) + Postgres su Neon.
 
+Versione da polso per Garmin Venu 4 (Connect IQ, solo flessioni, grafica minima, allenamento
+sincronizzato in Garmin Connect e totale del giorno inviato a `/api/watch`): [`garmin/`](garmin/README.md).
+
 ## Anteprima
 
 | Home | Numeri | Obiettivi | Community |
@@ -58,7 +61,8 @@ api/
   workouts.js       → GET/POST/DELETE allenamenti
   publish.js        → upsert anonimo per la classifica
   leaderboard.js    → top-10 + percentili
-schema.sql          → tabelle workouts + community_stats su Neon
+  watch.js          → totale flessioni inviato dal watch Garmin (tabella watch_reps)
+schema.sql          → tabelle workouts + watch_reps + community_stats su Neon
 package.json        → dipendenza @neondatabase/serverless
 vercel.json         → runtime nodejs22.x per /api
 pushup-tracker.html → originale (solo localStorage, tenuto per riferimento)
@@ -86,6 +90,9 @@ L'interfaccia è un unico file, senza framework e senza richieste esterne a runt
 - `GET /api/workouts` → `{ "2026-09-01": {wide:[20,15], close:[10], diamond:[]} }`
 - `POST /api/workouts` body `{date:"YYYY-MM-DD", entry:{wide:[],close:[],diamond:[]}}` → upsert (totale 0 = cancella)
 - `DELETE /api/workouts?date=YYYY-MM-DD` → cancella giornata
+- `POST /api/watch` body `{date:"YYYY-MM-DD", reps:N}` → upsert del **totale del giorno** dal watch (idempotente, non tocca `workouts`)
+- `GET /api/watch?date=YYYY-MM-DD` → `{date, reps}` (per verificare che il watch stia inviando)
+- Home → card **Dal watch · Garmin**: legge `GET /api/watch` e mostra le flessioni arrivate dal watch per il giorno visualizzato (sola lettura, con pulsante di aggiornamento)
 - `GET /api/health` → diagnostica `{ ok, databaseUrlConfigured, tableExists, count, error }`
 
 Il frontend mostra **"Connesso a Neon ☁️"** oppure **"Offline — uso dati locali"** se `DATABASE_URL` manca o il DB non risponde.

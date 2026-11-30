@@ -1,0 +1,195 @@
+# Flessioni — app Garmin (Connect IQ)
+
+Versione da polso del tracker: **solo flessioni**, un numero e una linea, nessuna impostazione.
+Il flusso è quello delle ripetute Garmin: tap per aprire l'attività, ripetute e recuperi alternati
+col tasto in basso, tipo scelto a fine ripetuta.
+
+| Cosa | Come |
+| --- | --- |
+| Aprire l'attività | tap sullo schermo |
+| Ripetuta in corso | i tap sommano il passo scelto (**+1 / +5 / +10 / +20**) |
+| Cambiare passo | swipe **su** / **giù** durante la ripetuta |
+| Fine ripetuta → parte il recupero | tasto in basso a destra (**esc**) |
+| Fine recupero → parte la ripetuta | tasto in basso a destra di nuovo |
+| Tipo della ripetuta | chiesto a fine ripetuta mentre il recupero scorre: **Larghe / Strette / Diamond**, swipe per scorrere, tap per confermare |
+| Fine allenamento | tasto in alto a destra (**enter**): apre il **RESOCONTO** |
+| Salvare | nel resoconto, **enter** di nuovo: salva la sessione FIT, manda il totale al sito ed esce |
+| Torna indietro dal resoconto | tasto in basso: si riprende dalla fase in cui eri, senza salvare |
+| Uscire | da fermo **esc** esce come sempre; durante l'allenamento **esc** cambia fase
+| Obiettivo | 100 al giorno, si cambia nella costante `DAILY_GOAL` in `source/PushUpView.mc` |
+| Reset automatico | a mezzanotte i contatori del giorno prima vengono azzerati |
+| Telefono (Garmin Connect) | la giornata finisce in una sessione FIT, un giro per ogni cambio di fase |
+| Sito Push-Up Tracker | a ogni ripetuta confermata si aggiorna il totale del giorno su `/api/watch` (se configurato) |
+
+## Input: cosa arriva davvero dal Venu 4
+
+Il Venu 4 ha due soli tasti (`enter`, `esc`) più il touch screen. I comportamenti mappati dal
+device (campo `display.behaviors` in `simulator.json` della definizione `venu445mm`) sono:
+
+| Gesto | Comportamento di sistema | Gestito da |
+| --- | --- | --- |
+| tap | `onSelect` → poi `onTap` | apre l'attività, somma il passo, conferma il tipo |
+| tasto enter (alto destra) | `onSelect` → poi `onKey(KEY_ENTER)` | fine allenamento |
+| tasto esc (basso destra) | `onBack` | cambia fase (o esce, se l'attività non è aperta) |
+| swipe su | `nextPage` | passo successivo, tipo successivo |
+| swipe giù | `previousPage` | passo precedente, tipo precedente |
+| swipe destra | `onBack` | come il tasto esc |
+| swipe sinistra | nessun comportamento | ignorato |
+| hold | nessun comportamento | ignorato |
+
+Sul Venu 4 **tap e tasto enter finiscono entrambi su `onSelect`**, quindi il delegate non li
+gestisce lì: `onSelect` restituisce `false` e il sistema inoltra l'input a `onKey` (tasto) o a
+`onTap` (dito), come documentato in `BehaviorDelegate` ("se un behavior restituisce true, la
+funzione `InputDelegate` corrispondente non viene chiamata"). È questo che permette al tap di
+sommare e al tasto di chiudere l'allenamento.
+
+Il tasto in basso (es `onBack`) è l'unico modo di alternare ripetuta e recupero, quindi mentre
+l'allenamento è aperto viene consumato (`onBack` restituisce `true`) e l'app non esce; per uscire
+c'è il tasto in alto, che salva la sessione FIT e chiude. Da fermo `onBack` torna al sistema e
+l'app esce normalmente. Lo swipe verso destra genera lo stesso `onBack`: durante l'allenamento
+cambia fase anche lui.
+
+## Collegamento con l'app del telefono (Garmin Connect)
+
+Non serve installare nulla sul telefono: basta che il watch sia accoppiato con **Garmin Connect**.
+
+- Al primo tap l'app apre una registrazione FIT
+  (`Toybox.ActivityRecording`, permesso `Fit` dichiarato nel `manifest.xml`) di tipo
+  *Allenamento forza*.
+- Ogni cambio di fase aggiunge un giro: **N ripetute + N recuperi = 2N giri**, quindi in Garmin
+  Connect vedi le ripetute e i recuperi separati.
+- Uscendo dall'app la sessione viene salvata (`onStop`) e sincronizzata: la trovi in
+  Garmin Connect → **Attività** con il nome *Flessioni*, con durata e frequenza cardiaca
+  registrate dal watch.
+
+### Secondo canale: il sito Push-Up Tracker
+
+Oltre alla sessione FIT, il watch manda il **totale di oggi** a `POST /api/watch` del sito
+(vedi [`api/watch.js`](../api/watch.js)). Non serve un'app companion: la richiesta la inoltra
+il telefono accoppiato tramite Garmin Connect.
+
+1. Nel sito, esegui di nuovo `schema.sql` in Neon (crea la tabella `watch_reps`, separata da
+   `workouts`: quello che inserisci dal telefono non viene sovrascritto).
+2. Deploy del sito su Vercel come già fai (`api/watch.js` fa parte dello stesso progetto).
+3. In [`source/Web.mc`](source/Web.mc) sostituisci il segnaposto con il tuo dominio:
+   `const API_URL = "https://TUO-APP.vercel.app/api/watch";`
+4. Ricompila (`./build.sh`) e ricopia il `.prg` sul watch.
+
+Si manda il totale, non il singolo +1, e l'endpoint fa upsert: una richiesta ripetuta o
+arrivata in ritardo non conta doppio. Il conteggio non aspetta mai la rete: la richiesta è
+asincrona, se il telefono o la rete non ci sono l'invio resta arretrato e riprova alla
+flessione successiva, alla riapertura dell'app e all'uscita.
+L'unica cosa che si perde è l'ultimo invio se chiudi l'app senza telefono collegato: il
+totale del giorno viene comunque rimandato alla riapertura successiva.
+
+Verifica: nella **Home del sito** la card *Dal watch · Garmin* mostra le flessioni arrivate dal
+watch per il giorno visualizzato, con un pulsante per rileggerle. In alternativa apri
+`https://TUO-APP.vercel.app/api/watch?date=2026-11-30`, che risponde
+`{ "date": "2026-11-30", "reps": 42 }`.
+
+Limiti di questa integrazione:
+
+- con il segnaposto `TUO-APP` lasciato in `API_URL` l'invio è spento (nessuna richiesta inutile);
+- serve il telefono accoppiato con Garmin Connect e la rete: da soli il watch non ha internet.
+
+Limiti della sessione FIT:
+
+- una sessione per apertura dell'app: se apri l'app tre volte in un giorno ottieni tre attività;
+- se il watch si spegne prima di uscire dall'app, la sessione non viene salvata;
+- il totale giornaliero resta comunque sul watch (`Application.Storage`), indipendente dal FIT.
+
+## Le cinque schermate
+
+Stessa griglia su tutte: pillola di fase in alto (`OGGI`, `RIPETUTA`, `RECUPERO`, `RESOCONTO`),
+contenuto centrale, riga sottile e suggerimento in basso.
+
+- **Oggi** (fermo) — numero centrale (`FONT_NUMBER_THAI_HOT`), barra obiettivo 4 px in volt
+  `#C8F751` (a obiettivo raggiunto il numero diventa volt), `OBIETTIVO 100` a sinistra e la
+  ripartizione `L 20  S 10  D 5` a destra, in basso `TAP · INIZIA`.
+- **Ripetuta** — numero della ripetuta e quattro pillole `+1 +5 +10 +20`, quella attiva piena in
+  volt con testo nero, le altre in grafite con testo grigio; in basso `SOTTO · RECUPERO`.
+- **Tipo** — pillola `RECUPERO`, `QUALE TIPO?`, la ripetuta chiusa con il tempo di recupero e le
+  tre righe arrotondate `LARGHE / STRETTE / DIAMOND`, quella scelta piena in volt.
+- **Recupero** — cronometro in `FONT_NUMBER_MEDIUM`, `OGGI n` sotto, `SOTTO · RIPETUTA`.
+- **Resoconto** — `OGGI 45  3 SERIE  6:32`, totale grande e ripartizione; se resta una ripetuta
+  non classificata mostra `12 DI CHE TIPO?` con le tre righe, così la scegli prima di salvare.
+  In basso `SOTTO TORNA · ENTER SALVA` (o `TAP SCEGLI · ENTER SALVA`).
+
+Adattata a 454×454 (45 mm) e 390×390 (41 mm).
+
+## Passaggi di stato
+
+| Da | Input | A |
+| --- | --- | --- |
+| fermo | tap | ripetuta (parte anche la sessione FIT) |
+| ripetuta | tap / swipe su-giù | resta: somma il passo / cambia passo |
+| ripetuta | sotto | tipo + recupero (solo con almeno 1 flessione) |
+| tipo | tap | recupero (la ripetuta entra nel totale) |
+| tipo | sotto | recupero e subito la ripetuta successiva |
+| recupero | sotto | ripetuta successiva |
+| qualsiasi fase | sopra | resoconto |
+| resoconto | tap | assegna la ripetuta in sospeso al tipo evidenziato |
+| resoconto | sotto | torna alla fase di prima, senza salvare |
+| resoconto | sopra | salva la sessione FIT, manda il totale al sito ed esce |
+| fermo | sopra | esce |
+
+Casi limite gestiti: **ripetuta a zero** → il tasto sotto non fa niente, non parte il recupero e
+non si creano giri FIT; **uscita con enter** → non salva mai di sorpresa, prima mostra il
+resoconto e solo la seconda pressione salva; **chiusura dall'esterno** durante una ripetuta →
+`onStop` salva la sessione FIT ma la ripetuta non classificata non entra nel totale;
+**riapertura** → si riparte da `OGGI` con i contatori del giorno letti da `Application.Storage`.
+
+## Installazione sul Venu 4
+
+Il `.prg` compilato è già in `dist/` (`flessioni-venu445mm.prg` per il 45 mm,
+`flessioni-venu441mm.prg` per il 41 mm).
+
+1. Collega il Venu 4 al computer via USB (il watch compare come unità disco).
+2. Copia il `.prg` giusto nella cartella `GARMIN/APPS/` del watch, sovrascrivendo quello vecchio.
+3. Scollega in sicurezza: l'app appare nella lista app/attività con il nome **Flessioni**.
+
+Il `.prg` è firmato con una chiave di sviluppo locale: va bene per l'uso personale via USB,
+non per pubblicare sul Connect IQ Store.
+
+## Ricompilare
+
+Con VS Code + estensione **Monkey C** di Garmin (SDK installato dall'SDK Manager):
+
+1. Apri questa cartella `garmin/` come progetto.
+2. `Monkey C: Build for Device` → Venu 4 45mm (o 41mm).
+
+Da terminale, con SDK e Java nel PATH:
+
+```bash
+./build.sh
+```
+
+`venu445mm` è il Venu 4 45 mm, `venu441mm` il 41 mm (stessi id usati nel `manifest.xml`).
+
+## File
+
+```
+manifest.xml            app watch-app, permesso Fit, prodotti venu445mm/venu441mm
+source/PushUpApp.mc     entry point, salva la sessione FIT all'uscita
+source/PushUpView.mc    tre schermate (oggi / serie / tipo), passi, vibrazioni, disegno
+source/PushUpDelegate.mc input: onKey (tasto) e onTap (dito) separati, swipe su/giù
+source/Phone.mc         sessione FIT verso Garmin Connect (un giro per serie)
+source/Web.mc           invio del totale di oggi al sito (/api/watch), asincrono con retry
+source/Store.mc         contatori di oggi per tipo in Application.Storage
+resources/              stringhe ita/eng e icona di lancio
+```
+
+## Limiti noti
+
+- La sincronizzazione col sito (Push-Up Tracker) richiede `API_URL` impostata e il telefono
+  collegato; senza, resta solo Garmin Connect.
+- Il conteggio vive in `Application.Storage` sul watch, la sessione FIT non lo rilegge.
+- La separazione tasto/dito si appoggia al comportamento documentato di `BehaviorDelegate`:
+  provata in compilazione, non ancora su un Venu 4 vero. Se sul watch il tasto facesse la
+  stessa cosa del tap, il punto da guardare è `onSelect` in `source/PushUpDelegate.mc`.
+- Con l'allenamento aperto il tasto esc non esce più (cambia fase): per chiudere l'app si usa
+  il tasto in alto, che apre il resoconto e al secondo tocco salva con `System.exit()`.
+- Una ripetuta in corso non è persistita: se l'app viene chiusa dall'esterno (quadrante, spegnimento)
+  i colpi contati ma non classificati vanno persi, mentre il resto della giornata resta.
+- I contatori per tipo sono nuovi: il vecchio totale salvato nella chiave `reps` non viene
+  letto, quindi il giorno dell'aggiornamento riparte da zero.

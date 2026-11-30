@@ -29,6 +29,14 @@ CREATE TRIGGER trg_workouts_touch
 -- ALTER TABLE workouts DROP CONSTRAINT workouts_pkey;
 -- ALTER TABLE workouts ADD PRIMARY KEY (user_id, workout_date);
 
+-- Flessioni arrivate dal watch Garmin (endpoint /api/watch).
+-- Totale del giorno, upsert: il watch rimanda il totale, non incrementa.
+CREATE TABLE IF NOT EXISTS watch_reps (
+  day        DATE PRIMARY KEY,
+  reps       INT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- ============================================================
 -- Classifica community (v2: dati personali restano in localStorage,
 -- qui solo aggregati ANONIMI pubblicati su opt-in: PB, totali, streak)

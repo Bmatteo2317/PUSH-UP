@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="3">
+    <iq:application entry="PushUpApp"
+                    id="3f2b8c1a-9d4e-4c7a-b6f0-2a5d8e13c904"
+                    launcherIcon="@Drawables.LauncherIcon"
+                    minApiLevel="6.0.0"
+                    name="@Strings.AppName"
+                    type="watch-app">
+        <iq:products>
+            <iq:product id="venu445mm" />
+            <iq:product id="venu441mm" />
+        </iq:products>
+        <!-- Fit: registrazione della sessione che Garmin Connect mostra sul telefono.
+             Communications: invio delle flessioni al sito, inoltrato dal telefono. -->
+        <iq:permissions>
+            <iq:uses-permission id="Fit" />
+            <iq:uses-permission id="Communications" />
+        </iq:permissions>
+        <iq:languages>
+            <iq:language>ita</iq:language>
+            <iq:language>eng</iq:language>
+        </iq:languages>
+        <iq:barrels />
+    </iq:application>
+</iq:manifest>
