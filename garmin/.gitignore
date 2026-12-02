@@ -1,0 +1,4 @@
+dist/*.debug.xml
+dist/gen/
+dist/external-mir/
+dist/internal-mir/

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:noNamespaceSchemaLocation="https://developer.garmin.com/downloads/connect-iq/resources.xsd">
+    <string id="AppName">Flessioni</string>
+    <string id="Today">OGGI</string>
+    <string id="Goal">OBIETTIVO</string>
+    <string id="StartHint">TAP · INIZIA</string>
+    <string id="WorkLabel">RIPETUTA</string>
+    <string id="WorkHint">SOTTO · RECUPERO</string>
+    <string id="RestLabel">RECUPERO</string>
+    <string id="RestHint">SOTTO · RIPETUTA</string>
+    <string id="SetLabel">SERIE</string>
+    <string id="TypeQuestion">QUALE TIPO?</string>
+    <string id="TypeHint">TAP · CONFERMA</string>
+    <string id="SummaryLabel">RESOCONTO</string>
+    <string id="SummaryHint">SOTTO TORNA · ENTER SALVA</string>
+    <string id="PendingType">DI CHE TIPO?</string>
+    <string id="TypeHintSave">TAP SCEGLI · ENTER SALVA</string>
+    <string id="KindWide">LARGHE</string>
+    <string id="KindClose">STRETTE</string>
+    <string id="KindDiamond">DIAMOND</string>
+</resources>

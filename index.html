@@ -1283,6 +1283,7 @@ function dash(){
   const today=iso(new Date()),tot=dayTot(draft),nSet=sum(T.map(([k])=>draft[k].length));
   let h=`<div class="view"><h1>${date===today?'Oggi <em>spingi.</em>':'Giornata<br><em>'+fmtLong(date)+'</em>'}</h1>`;
   h+=hero(tot,nSet);
+  h+=watchCard();
   h+=readinessSummary();
   h+=cameraPanel();
   h+=timerCard();
@@ -1693,6 +1694,30 @@ function rank(){
 }
 const segBtn=m=>`<button class="${LB.by===m[0]?'on':''}" onclick="lbBy('${m[0]}')">${m[1]}</button>`;
 
+/* ==================== Watch (Garmin) ==================== */
+// Il watch manda il totale del giorno a /api/watch: qui lo si rilegge, solo in lettura,
+// per vedere se l'invio funziona davvero. Non tocca i dati locali.
+let WATCH={date:null,reps:null,error:false,loading:false};
+function watchLoad(){
+  const d=date;
+  if(WATCH.loading||WATCH.date===d)return;
+  WATCH={date:d,reps:null,error:false,loading:true};
+  fetch('/api/watch?date='+encodeURIComponent(d),{cache:'no-store'})
+    .then(r=>r.json().then(j=>({ok:r.ok,reps:j&&j.reps})))
+    .then(x=>{WATCH=(x.ok&&typeof x.reps==='number')?{date:d,reps:x.reps,error:false,loading:false}:{date:d,reps:null,error:true,loading:false};
+      if(tab==='dash')render()})
+    .catch(()=>{WATCH={date:d,reps:null,error:true,loading:false};if(tab==='dash')render()});
+}
+function watchRefresh(){WATCH={date:null,reps:null,error:false,loading:false};render()}
+function watchCard(){
+  const w=WATCH,d=date;
+  let body;
+  if(w.date!==d||w.loading)body='<span class="dim">Controllo l’invio dal watch…</span>';
+  else if(w.error)body='<span class="dim">Sito non raggiungibile: invio dal watch non verificabile ora.</span>';
+  else body=`<b class="num" style="font-size:18px">${w.reps}</b> <span class="dim" style="font-size:12.5px">flessioni arrivate dal watch</span>`;
+  return `<section class="card tight"><div class="row sp"><div class="grow"><span class="eyebrow">Dal watch · Garmin</span><div style="margin-top:4px">${body}</div></div><button class="iconbtn" onclick="watchRefresh()" aria-label="Rileggi i dati dal watch">${ic('refresh','ic-sm')}</button></div></section>`;
+}
+
 /* ==================== Render ==================== */
 const NAV=[['dash','home','Home'],['stats','stats','Stats'],['hist','calendar','Storico'],['goals','target','Goals'],['rank','globe','Rank'],['profile','user','Profilo']];
 function render(){
@@ -1702,12 +1727,16 @@ function render(){
   document.getElementById('nav').innerHTML=drawer();
   syncScrollLock();
   document.getElementById('sheetRoot').innerHTML=sheetHTML();
+  if(tab==='dash')watchLoad();
   if(CAM.open&&CAM.stream)requestAnimationFrame(()=>{const v=document.getElementById('cam-video');if(v){v.srcObject=CAM.stream;v.play().catch(()=>{});if(!CAM.raf)CAM.raf=requestAnimationFrame(cameraFrame)}});
 }
 document.addEventListener('keydown',e=>{
   if(e.key!=='Escape')return;
   if(sheet.open)closeSheet();
   else if(sidebarOpen)closeSidebar();
+});
+document.addEventListener('visibilitychange',()=>{ // tornando sulla pagina rilegge il watch
+  if(!document.hidden&&tab==='dash'){WATCH={date:null,reps:null,error:false,loading:false};render()}
 });
 render();
 setTimeout(maybeCelebrate,600); // celebra anche obiettivi già completati (es. dopo un'import)
