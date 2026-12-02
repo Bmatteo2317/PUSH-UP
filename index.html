@@ -1006,7 +1006,7 @@ function saveBar(){
   </div></div>`;
 }
 /* ==================== Camera rep counter (beta, euristica locale) ==================== */
-const CAM={open:false,stream:null,raf:0,count:0,type:'wide',sensitivity:'normale',prev:null,ratio:0,moving:false,cycleStart:0,stillSince:0,lastRep:0,lastSample:0,lastVideoTime:-1,error:'',token:0,canvas:null,ctx:null,lastUi:0,pose:null,poseState:'idle',poseErr:'',angle:null,posePhase:'up',poseDownAt:0,poseLastRep:0,lastInfer:0,aspect:1,armSide:null,poseLm:null,show:null,showAt:0};
+const CAM={open:false,stream:null,raf:0,count:0,type:'wide',sensitivity:'normale',prev:null,ratio:0,moving:false,cycleStart:0,stillSince:0,lastRep:0,lastSample:0,lastVideoTime:-1,error:'',token:0,canvas:null,ctx:null,lastUi:0,pose:null,poseState:'idle',poseErr:'',angle:null,posePhase:'up',poseDownAt:0,poseLastRep:0,lastInfer:0,aspect:1,armSide:null,poseLm:null,poseAt:0,vel:null,show:null,showAt:0};
 /* Azzera frame di riferimento, ciclo e cooldown: la prima rep dopo l'avvio o il reset
    non deve essere saltata da un timer ereditato. */
 function cameraResetCycle(){CAM.prev=null;CAM.ratio=0;CAM.moving=false;CAM.cycleStart=0;CAM.stillSince=0;CAM.lastSample=0;CAM.lastVideoTime=-1;CAM.lastRep=-CAM_TUNE.cooldownMs;
@@ -1020,7 +1020,7 @@ async function requestCamera(){
     if(CAM.stream)CAM.stream.getTracks().forEach(t=>t.stop());CAM.stream=stream;CAM.error='Inquadra tutto il corpo, appoggia il telefono e inizia da fermo.';CAM.prev=null;render();
   }catch(e){CAM.error=e&&e.name==='NotAllowedError'?'Permesso negato: abilita la fotocamera nelle impostazioni del browser.':'Fotocamera non avviabile. Controlla permessi e che non sia già in uso.';render()}
 }
-function cameraClose(){CAM.open=false;CAM.token++;if(CAM.raf)cancelAnimationFrame(CAM.raf);CAM.raf=0;if(CAM.stream)CAM.stream.getTracks().forEach(t=>t.stop());CAM.stream=null;CAM.prev=null;CAM.moving=false;CAM.stillSince=0;CAM.cycleStart=0;CAM.poseLm=null;CAM.show=null;CAM.showAt=0;render()}
+function cameraClose(){CAM.open=false;CAM.token++;if(CAM.raf)cancelAnimationFrame(CAM.raf);CAM.raf=0;if(CAM.stream)CAM.stream.getTracks().forEach(t=>t.stop());CAM.stream=null;CAM.prev=null;CAM.moving=false;CAM.stillSince=0;CAM.cycleStart=0;CAM.poseLm=null;CAM.poseAt=0;CAM.vel=null;CAM.show=null;CAM.showAt=0;render()}
 function cameraSetType(k){if(!catOf(k))return;CAM.type=k;render()}
 function cameraSens(k){if(!CAM_SENS[k])return;CAM.sensitivity=k;camSensSave();CAM.moving=false;CAM.stillSince=0;CAM.cycleStart=0;render()}
 function cameraReset(){CAM.count=0;cameraResetCycle();cameraUpdateCount()}
@@ -1048,9 +1048,11 @@ const CAM_SENS_KEYS=[['alta','Alta'],['normale','Normale'],['bassa','Bassa']];
 const CAM_TUNE={w:96,h:72,delta:18,minMs:180,maxMs:4000,cooldownMs:220,sampleMs:40,uiMs:120};
 const POSE_TUNE={down:110,up:150,minDownMs:120,minVis:.5,inferMs:60};
 const POSE_ARMS=[['L',11,13,15],['R',12,14,16]];
-/* Costante di tempo dell'inseguimento visivo: le linee si aggiornano a ogni frame
-   del display verso i landmark dell'ultima inferenza, così non vibrano a 16 Hz. */
-const POSE_SMOOTH_MS=40;
+/* Inseguimento visivo: la costante di tempo va da POSE_SMOOTH_MS da fermi (niente
+   vibrazione) a POSE_FAST_MS quando il punto corre a POSE_SPEED unità normalizzate al
+   secondo, e la posa è proiettata avanti di POSE_LEAD_MS (massimo POSE_LEAD_CAP) per
+   recuperare l'attesa tra due inferenze. */
+const POSE_SMOOTH_MS=40,POSE_FAST_MS=10,POSE_SPEED=1,POSE_LEAD_MS=30,POSE_LEAD_CAP=.05;
 const POSE_CDN='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const POSE_MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
 let poseLoading=false;
@@ -1101,8 +1103,8 @@ function poseRepState(angle,now){
    conteggio in volt. Il canvas replica lo specchio del video (scaleX(-1) in CSS) e lo
    stesso ritaglio di object-fit:cover, quindi i landmark normalizzati cadono sui pixel
    giusti. Chiamata a ogni frame: ridimensiona, pulisce e insegue i landmark dell'ultima
-   inferenza con un filtro esponenziale, così il disegno scorre fluido come il video
-   invece di saltare a ogni analisi; se i landmark mancano lascia il video libero. */
+   inferenza con un filtro esponenziale adattivo, così il disegno scorre fluido come il
+   video invece di saltare a ogni analisi; se i landmark mancano lascia il video libero. */
 function drawPose(now){
   const video=document.getElementById('cam-video'),cv=document.getElementById('cam-overlay');
   if(!video||!cv)return;
@@ -1116,15 +1118,23 @@ function drawPose(now){
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,cw,ch);
   const lm=CAM.poseLm,vw=video.videoWidth,vh=video.videoHeight;
-  if(!lm||!lm.length||!vw||!vh){CAM.show=null;CAM.showAt=0;return}
+  if(!lm||!lm.length||!vw||!vh){CAM.show=null;CAM.vel=null;CAM.showAt=0;return}
   /* Posizioni filtrate in coordinate normalizzate, così restano valide ai cambi di
      dimensione del riquadro; il primo frame copia il target senza trascinamento. */
   const dt=CAM.showAt?Math.min(120,now-CAM.showAt):0;CAM.showAt=now;
-  let show=CAM.show;
-  if(!show||show.length!==lm.length){show=CAM.show=lm.map(p=>({x:p.x,y:p.y}))}
-  else if(dt>0){
-    const f=1-Math.exp(-dt/POSE_SMOOTH_MS);
-    for(let i=0;i<lm.length;i++){const s=show[i],t=lm[i];s.x+=(t.x-s.x)*f;s.y+=(t.y-s.y)*f}
+  let show=CAM.show,vel=CAM.vel;
+  if(!show||show.length!==lm.length||!vel||vel.length!==lm.length){
+    show=CAM.show=lm.map(p=>({x:p.x,y:p.y}));vel=CAM.vel=lm.map(()=>({x:0,y:0}));
+  }else if(dt>0){
+    for(let i=0;i<lm.length;i++){
+      const t=lm[i],v=vel[i],s=show[i];
+      let px=t.x+v.x*POSE_LEAD_MS/1000,py=t.y+v.y*POSE_LEAD_MS/1000;
+      const dx=px-t.x,dy=py-t.y,dl=Math.hypot(dx,dy);
+      if(dl>POSE_LEAD_CAP){px=t.x+dx/dl*POSE_LEAD_CAP;py=t.y+dy/dl*POSE_LEAD_CAP}
+      const tau=POSE_FAST_MS+(POSE_SMOOTH_MS-POSE_FAST_MS)/(1+Math.hypot(v.x,v.y)/POSE_SPEED);
+      const f=1-Math.exp(-dt/tau);
+      s.x+=(px-s.x)*f;s.y+=(py-s.y)*f;
+    }
   }
   const k=Math.max(cw/vw,ch/vh),ox=(cw-vw*k)/2,oy=(ch-vh*k)/2;
   const pt=i=>{const p=lm[i],s=show[i];return p&&s&&(p.visibility??1)>=POSE_TUNE.minVis?{x:s.x*vw*k+ox,y:s.y*vh*k+oy}:null};
@@ -1147,6 +1157,17 @@ function drawPose(now){
       ctx.lineWidth=2;ctx.strokeStyle=on?'rgba(63,90,13,.9)':'rgba(6,10,16,.75)';ctx.stroke();
     }
   }
+}
+/* Velocità dei landmark tra due inferenze consecutive, in unità normalizzate al secondo:
+   alimenta la proiezione in avanti e l'accorciamento del filtro quando ci si muove.
+   Aggiornata solo su inferenze consecutive, così un fermo immagine non crea salti. */
+function poseTrack(lm,now){
+  const prev=CAM.poseLm;
+  if(lm&&prev&&prev.length===lm.length&&CAM.poseAt){
+    const d=Math.max(1,now-CAM.poseAt);
+    CAM.vel=lm.map((p,i)=>({x:(p.x-prev[i].x)/d*1000,y:(p.y-prev[i].y)/d*1000}));
+  }
+  CAM.poseLm=lm||null;CAM.poseAt=now;
 }
 const CAM_KEY='pushup-tracker-camera';
 function camSensSaved(){try{const v=JSON.parse(localStorage.getItem(CAM_KEY)||'{}').sensitivity;return CAM_SENS[v]?v:'normale'}catch(e){return'normale'}}
@@ -1204,7 +1225,7 @@ function cameraFrame(){
         const res=CAM.pose.detectForVideo(video,now);
         const lm=res&&res.landmarks&&res.landmarks[0];
         CAM.angle=poseAngle(lm,CAM.aspect);
-        CAM.poseLm=lm||null;
+        poseTrack(lm,now);
         if(poseRepState(CAM.angle,now)){CAM.poseLastRep=now;cameraCount()}
       }
     }else{
