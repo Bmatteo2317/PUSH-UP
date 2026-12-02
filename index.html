@@ -1024,11 +1024,11 @@ function saveBar(){
   </div></div>`;
 }
 /* ==================== Camera rep counter (beta, euristica locale) ==================== */
-const CAM={open:false,stream:null,raf:0,count:0,type:'wide',sensitivity:'normale',prev:null,ratio:0,moving:false,cycleStart:0,stillSince:0,lastRep:0,lastSample:0,lastVideoTime:-1,error:'',token:0,canvas:null,ctx:null,lastUi:0,pose:null,poseState:'idle',poseErr:'',angle:null,posePhase:'up',poseDownAt:0,poseLastRep:0,lastInfer:0,aspect:1,armSide:null,poseLm:null,poseAt:0,vel:null,show:null,showAt:0};
+const CAM={open:false,stream:null,raf:0,count:0,type:'wide',sensitivity:'normale',prev:null,ratio:0,moving:false,cycleStart:0,stillSince:0,lastRep:0,lastSample:0,lastVideoTime:-1,error:'',token:0,canvas:null,ctx:null,lastUi:0,pose:null,poseState:'idle',poseErr:'',angle:null,posePhase:'up',poseDownAt:0,poseLastRep:0,lastInfer:0,aspect:1,armSide:null,poseLm:null,poseAt:0,vel:null,show:null,showAt:0,bodyLostAt:0};
 /* Azzera frame di riferimento, ciclo e cooldown: la prima rep dopo l'avvio o il reset
    non deve essere saltata da un timer ereditato. */
 function cameraResetCycle(){CAM.prev=null;CAM.ratio=0;CAM.moving=false;CAM.cycleStart=0;CAM.stillSince=0;CAM.lastSample=0;CAM.lastVideoTime=-1;CAM.lastRep=-CAM_TUNE.cooldownMs;
-  CAM.angle=null;CAM.posePhase='up';CAM.poseDownAt=0;CAM.poseLastRep=-CAM_TUNE.cooldownMs;CAM.lastInfer=0;CAM.armSide=null}
+  CAM.angle=null;CAM.posePhase='up';CAM.poseDownAt=0;CAM.poseLastRep=-CAM_TUNE.cooldownMs;CAM.lastInfer=0;CAM.armSide=null;CAM.bodyLostAt=0}
 function cameraOpen(){CAM.open=true;CAM.count=0;CAM.error='';cameraResetCycle();render();requestCamera();poseLoad()}
 async function requestCamera(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){CAM.error='Fotocamera non disponibile. Apri l’app su HTTPS o in localhost con un browser compatibile.';render();return}
@@ -1051,7 +1051,9 @@ function cameraCommit(){if(CAM.count<1){toast('Nessuna ripetizione da aggiungere
       (spalla-gomito-polso) e si conta una rep quando il gomito scende sotto la soglia
       e risale sopra quella di risalita. Non serve fermarsi: conta anche le rep veloci.
       Conta solo a corpo intero visibile: bacino, ginocchia e caviglie (un lato)
-      devono superare la confidenza minima, altrimenti l'angolo e' nullo.
+      devono superare la confidenza minima, altrimenti l'angolo e' nullo, ma con
+      400 ms di tolleranza prima di azzerare lo stato (un piede fuori campo per
+      un attimo non annulla la rep in corso).
       Limiti: discesa <= 110 gradi, risalita >= 150 gradi (isteresi),
       permanenza minima in basso 120 ms, confidenza minima del lato 0,5,
       massimo 1 inferenza ogni 60 ms, cooldown 220 ms tra due rep.
@@ -1066,7 +1068,7 @@ function cameraCommit(){if(CAM.count<1){toast('Nessuna ripetizione da aggiungere
 const CAM_SENS={alta:{start:.012,end:.006,stillMs:100},normale:{start:.02,end:.01,stillMs:130},bassa:{start:.035,end:.018,stillMs:170}};
 const CAM_SENS_KEYS=[['alta','Alta'],['normale','Normale'],['bassa','Bassa']];
 const CAM_TUNE={w:96,h:72,delta:18,minMs:180,maxMs:4000,cooldownMs:220,sampleMs:40,uiMs:120};
-const POSE_TUNE={down:110,up:150,minDownMs:120,minVis:.5,inferMs:60};
+const POSE_TUNE={down:110,up:150,minDownMs:120,minVis:.5,inferMs:60,graceMs:400};
 const POSE_ARMS=[['L',11,13,15],['R',12,14,16]];
 /* Gruppi di landmark che devono essere visibili perché la rep sia valida: bacino,
    ginocchia e caviglie (basta un lato) oltre al braccio misurato da poseAngle.
@@ -1254,9 +1256,14 @@ function cameraFrame(){
         const lm=res&&res.landmarks&&res.landmarks[0];
         poseTrack(lm,now);
         if(poseFullBody(lm)){
+          CAM.bodyLostAt=0;
           CAM.angle=poseAngle(lm,CAM.aspect);
           if(poseRepState(CAM.angle,now)){CAM.poseLastRep=now;cameraCount()}
-        }else{CAM.angle=null;CAM.armSide=null;CAM.posePhase='up'}
+        }else if(!CAM.bodyLostAt){
+          CAM.bodyLostAt=now; // tolleranza: un piede fuori campo per un attimo non butta via la rep
+        }else if(now-CAM.bodyLostAt>=POSE_TUNE.graceMs){
+          CAM.angle=null;CAM.armSide=null;CAM.posePhase='up';
+        }
       }
     }else{
       motionStep(video,now);
