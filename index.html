@@ -1006,7 +1006,7 @@ function saveBar(){
   </div></div>`;
 }
 /* ==================== Camera rep counter (beta, euristica locale) ==================== */
-const CAM={open:false,stream:null,raf:0,count:0,type:'wide',sensitivity:'normale',prev:null,ratio:0,moving:false,cycleStart:0,stillSince:0,lastRep:0,lastSample:0,lastVideoTime:-1,error:'',token:0,canvas:null,ctx:null,lastUi:0,pose:null,poseState:'idle',poseErr:'',angle:null,posePhase:'up',poseDownAt:0,poseLastRep:0,lastInfer:0,aspect:1,armSide:null};
+const CAM={open:false,stream:null,raf:0,count:0,type:'wide',sensitivity:'normale',prev:null,ratio:0,moving:false,cycleStart:0,stillSince:0,lastRep:0,lastSample:0,lastVideoTime:-1,error:'',token:0,canvas:null,ctx:null,lastUi:0,pose:null,poseState:'idle',poseErr:'',angle:null,posePhase:'up',poseDownAt:0,poseLastRep:0,lastInfer:0,aspect:1,armSide:null,poseLm:null,show:null,showAt:0};
 /* Azzera frame di riferimento, ciclo e cooldown: la prima rep dopo l'avvio o il reset
    non deve essere saltata da un timer ereditato. */
 function cameraResetCycle(){CAM.prev=null;CAM.ratio=0;CAM.moving=false;CAM.cycleStart=0;CAM.stillSince=0;CAM.lastSample=0;CAM.lastVideoTime=-1;CAM.lastRep=-CAM_TUNE.cooldownMs;
@@ -1020,7 +1020,7 @@ async function requestCamera(){
     if(CAM.stream)CAM.stream.getTracks().forEach(t=>t.stop());CAM.stream=stream;CAM.error='Inquadra tutto il corpo, appoggia il telefono e inizia da fermo.';CAM.prev=null;render();
   }catch(e){CAM.error=e&&e.name==='NotAllowedError'?'Permesso negato: abilita la fotocamera nelle impostazioni del browser.':'Fotocamera non avviabile. Controlla permessi e che non sia già in uso.';render()}
 }
-function cameraClose(){CAM.open=false;CAM.token++;if(CAM.raf)cancelAnimationFrame(CAM.raf);CAM.raf=0;if(CAM.stream)CAM.stream.getTracks().forEach(t=>t.stop());CAM.stream=null;CAM.prev=null;CAM.moving=false;CAM.stillSince=0;CAM.cycleStart=0;render()}
+function cameraClose(){CAM.open=false;CAM.token++;if(CAM.raf)cancelAnimationFrame(CAM.raf);CAM.raf=0;if(CAM.stream)CAM.stream.getTracks().forEach(t=>t.stop());CAM.stream=null;CAM.prev=null;CAM.moving=false;CAM.stillSince=0;CAM.cycleStart=0;CAM.poseLm=null;CAM.show=null;CAM.showAt=0;render()}
 function cameraSetType(k){if(!catOf(k))return;CAM.type=k;render()}
 function cameraSens(k){if(!CAM_SENS[k])return;CAM.sensitivity=k;camSensSave();CAM.moving=false;CAM.stillSince=0;CAM.cycleStart=0;render()}
 function cameraReset(){CAM.count=0;cameraResetCycle();cameraUpdateCount()}
@@ -1048,6 +1048,9 @@ const CAM_SENS_KEYS=[['alta','Alta'],['normale','Normale'],['bassa','Bassa']];
 const CAM_TUNE={w:96,h:72,delta:18,minMs:180,maxMs:4000,cooldownMs:220,sampleMs:40,uiMs:120};
 const POSE_TUNE={down:110,up:150,minDownMs:120,minVis:.5,inferMs:60};
 const POSE_ARMS=[['L',11,13,15],['R',12,14,16]];
+/* Costante di tempo dell'inseguimento visivo: le linee si aggiornano a ogni frame
+   del display verso i landmark dell'ultima inferenza, così non vibrano a 16 Hz. */
+const POSE_SMOOTH_MS=40;
 const POSE_CDN='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const POSE_MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
 let poseLoading=false;
@@ -1097,9 +1100,10 @@ function poseRepState(angle,now){
 /* Overlay: scheletro di spalle e braccia sopra il video, con il braccio usato per il
    conteggio in volt. Il canvas replica lo specchio del video (scaleX(-1) in CSS) e lo
    stesso ritaglio di object-fit:cover, quindi i landmark normalizzati cadono sui pixel
-   giusti. Chiamata a ogni inferenza: ridimensiona, pulisce e, se mancano i landmark,
-   lascia il video libero. */
-function drawPose(lm){
+   giusti. Chiamata a ogni frame: ridimensiona, pulisce e insegue i landmark dell'ultima
+   inferenza con un filtro esponenziale, così il disegno scorre fluido come il video
+   invece di saltare a ogni analisi; se i landmark mancano lascia il video libero. */
+function drawPose(now){
   const video=document.getElementById('cam-video'),cv=document.getElementById('cam-overlay');
   if(!video||!cv)return;
   const cw=video.clientWidth,ch=video.clientHeight;
@@ -1108,12 +1112,22 @@ function drawPose(lm){
   if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
   cv.style.width=cw+'px';cv.style.height=ch+'px';
   const ctx=cv.getContext('2d');
+  if(!ctx)return;
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,cw,ch);
-  const vw=video.videoWidth,vh=video.videoHeight;
-  if(!lm||!lm.length||!vw||!vh)return;
+  const lm=CAM.poseLm,vw=video.videoWidth,vh=video.videoHeight;
+  if(!lm||!lm.length||!vw||!vh){CAM.show=null;CAM.showAt=0;return}
+  /* Posizioni filtrate in coordinate normalizzate, così restano valide ai cambi di
+     dimensione del riquadro; il primo frame copia il target senza trascinamento. */
+  const dt=CAM.showAt?Math.min(120,now-CAM.showAt):0;CAM.showAt=now;
+  let show=CAM.show;
+  if(!show||show.length!==lm.length){show=CAM.show=lm.map(p=>({x:p.x,y:p.y}))}
+  else if(dt>0){
+    const f=1-Math.exp(-dt/POSE_SMOOTH_MS);
+    for(let i=0;i<lm.length;i++){const s=show[i],t=lm[i];s.x+=(t.x-s.x)*f;s.y+=(t.y-s.y)*f}
+  }
   const k=Math.max(cw/vw,ch/vh),ox=(cw-vw*k)/2,oy=(ch-vh*k)/2;
-  const pt=i=>{const p=lm[i];return p&&(p.visibility??1)>=POSE_TUNE.minVis?{x:p.x*vw*k+ox,y:p.y*vh*k+oy}:null};
+  const pt=i=>{const p=lm[i],s=show[i];return p&&s&&(p.visibility??1)>=POSE_TUNE.minVis?{x:s.x*vw*k+ox,y:s.y*vh*k+oy}:null};
   ctx.lineCap='round';ctx.lineJoin='round';
   const sh1=pt(11),sh2=pt(12);
   if(sh1&&sh2){ctx.strokeStyle='rgba(200,247,81,.38)';ctx.lineWidth=2;
@@ -1179,6 +1193,7 @@ function cameraFrame(){
   const video=document.getElementById('cam-video');
   if(!video||video.readyState<2){CAM.raf=requestAnimationFrame(cameraFrame);return}
   const now=performance.now();
+  drawPose(now);
   if(now-CAM.lastSample<CAM_TUNE.sampleMs||video.currentTime===CAM.lastVideoTime){CAM.raf=requestAnimationFrame(cameraFrame);return}
   CAM.lastSample=now;CAM.lastVideoTime=video.currentTime;
   CAM.aspect=video.videoWidth&&video.videoHeight?video.videoWidth/video.videoHeight:1;
@@ -1189,7 +1204,7 @@ function cameraFrame(){
         const res=CAM.pose.detectForVideo(video,now);
         const lm=res&&res.landmarks&&res.landmarks[0];
         CAM.angle=poseAngle(lm,CAM.aspect);
-        drawPose(lm);
+        CAM.poseLm=lm||null;
         if(poseRepState(CAM.angle,now)){CAM.poseLastRep=now;cameraCount()}
       }
     }else{
