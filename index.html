@@ -1024,11 +1024,11 @@ function saveBar(){
   </div></div>`;
 }
 /* ==================== Camera rep counter (beta, euristica locale) ==================== */
-const CAM={open:false,stream:null,raf:0,count:0,type:'wide',sensitivity:'normale',prev:null,ratio:0,moving:false,cycleStart:0,stillSince:0,lastRep:0,lastSample:0,lastVideoTime:-1,error:'',token:0,canvas:null,ctx:null,lastUi:0,pose:null,poseState:'idle',poseErr:'',angle:null,posePhase:'up',poseDownAt:0,poseLastRep:0,lastInfer:0,aspect:1,armSide:null,poseLm:null,poseAt:0,vel:null,show:null,showAt:0,lostAt:0};
+const CAM={open:false,stream:null,raf:0,count:0,type:'wide',sensitivity:'normale',prev:null,ratio:0,moving:false,cycleStart:0,stillSince:0,lastRep:0,lastSample:0,lastVideoTime:-1,error:'',token:0,canvas:null,ctx:null,lastUi:0,pose:null,poseState:'idle',poseErr:'',angle:null,posePhase:'up',poseDownAt:0,poseLastRep:0,lastInfer:0,aspect:1,armSide:null,poseLm:null,poseAt:0,vel:null,show:null,showAt:0,lostAt:0,drop:null};
 /* Azzera frame di riferimento, ciclo e cooldown: la prima rep dopo l'avvio o il reset
    non deve essere saltata da un timer ereditato. */
 function cameraResetCycle(){CAM.prev=null;CAM.ratio=0;CAM.moving=false;CAM.cycleStart=0;CAM.stillSince=0;CAM.lastSample=0;CAM.lastVideoTime=-1;CAM.lastRep=-CAM_TUNE.cooldownMs;
-  CAM.angle=null;CAM.posePhase='up';CAM.poseDownAt=0;CAM.poseLastRep=-CAM_TUNE.cooldownMs;CAM.lastInfer=0;CAM.armSide=null;CAM.lostAt=0}
+  CAM.angle=null;CAM.posePhase='up';CAM.poseDownAt=0;CAM.poseLastRep=-CAM_TUNE.cooldownMs;CAM.lastInfer=0;CAM.armSide=null;CAM.lostAt=0;CAM.drop=null}
 function cameraOpen(){CAM.open=true;CAM.count=0;CAM.error='';cameraResetCycle();render();requestCamera();poseLoad()}
 async function requestCamera(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){CAM.error='Fotocamera non disponibile. Apri l’app su HTTPS o in localhost con un browser compatibile.';render();return}
@@ -1054,9 +1054,13 @@ function cameraCommit(){if(CAM.count<1){toast('Nessuna ripetizione da aggiungere
       braccio superino la confidenza minima, le gambe possono restare fuori
       campo. Se il braccio sparisce per un attimo l'angolo resta com'era per
       400 ms, così non si perde la rep in corso.
-      Limiti: discesa <= 110 gradi, risalita >= 150 gradi (isteresi),
-      permanenza minima in basso 120 ms, confidenza minima del lato 0,5,
-      massimo 1 inferenza ogni 60 ms, cooldown 220 ms tra due rep.
+      In frontale l'angolo proiettato si accorcia poco, quindi conta anche il
+      secondo segnale: quanto la spalla scende verso il polso, in unità di
+      larghezza delle spalle (vedi poseDrop).
+      Limiti: discesa <= 110 gradi o spalla-polso <= 0,50, risalita >= 150 gradi
+      o spalla-polso >= 0,80 (isteresi), permanenza minima in basso 120 ms,
+      confidenza minima del lato 0,5, massimo 1 inferenza ogni 60 ms,
+      cooldown 220 ms tra due rep.
    2) MOVIMENTO (fallback se il modello non si carica, ad es. offline):
       una rep = ciclo di pixel mossi sopra/sotto soglia con quiete breve.
       Limiti: canvas 96x72 grigi, delta > 18; apertura/uscita per sensibilita';
@@ -1069,6 +1073,9 @@ const CAM_SENS={alta:{start:.012,end:.006,stillMs:100},normale:{start:.02,end:.0
 const CAM_SENS_KEYS=[['alta','Alta'],['normale','Normale'],['bassa','Bassa']];
 const CAM_TUNE={w:96,h:72,delta:18,minMs:180,maxMs:4000,cooldownMs:220,sampleMs:40,uiMs:120};
 const POSE_TUNE={down:110,up:150,minDownMs:120,minVis:.5,inferMs:60,graceMs:400};
+/* Secondo segnale, per la vista frontale: spalla sopra il polso in unità di larghezza
+   delle spalle. In alto vale più di 1, a terra scende sotto 0,5. */
+const POSE_DROP={down:.5,up:.8};
 const POSE_ARMS=[['L',11,13,15],['R',12,14,16]];
 /* Inseguimento visivo: la costante di tempo va da POSE_SMOOTH_MS da fermi (niente
    vibrazione) a POSE_FAST_MS quando il punto corre a POSE_SPEED unità normalizzate al
@@ -1111,13 +1118,14 @@ function poseAngle(lm,aspect){
   const cos=Math.max(-1,Math.min(1,(x1*x2+y1*y2)/(n1*n2)));
   return Math.acos(cos)*180/Math.PI;
 }
-function poseRepState(angle,now){
+function poseRepState(angle,drop,now){
   if(angle==null||!isFinite(angle))return false;
+  const lowDrop=drop!=null&&drop<=POSE_DROP.down, highDrop=drop!=null&&drop>=POSE_DROP.up;
   if(CAM.posePhase!=='down'){
-    if(angle<=POSE_TUNE.down){CAM.posePhase='down';CAM.poseDownAt=now}
+    if(angle<=POSE_TUNE.down||lowDrop){CAM.posePhase='down';CAM.poseDownAt=now}
     return false;
   }
-  if(angle<POSE_TUNE.up)return false;
+  if(angle<POSE_TUNE.up&&!highDrop)return false;
   const dur=now-CAM.poseDownAt;CAM.posePhase='up';
   return dur>=POSE_TUNE.minDownMs&&now-CAM.poseLastRep>=CAM_TUNE.cooldownMs;
 }
@@ -1180,6 +1188,22 @@ function drawPose(now){
     }
   }
 }
+/* Quanto la spalla sta sopra il polso del braccio misurato, diviso per la larghezza
+   delle spalle: 1 = una spalla di distanza, valori piccoli = corpo sceso verso le mani.
+   Non ripete l'angolo del gomito con altri numeri: il rapporto sulle spalle tiene conto
+   anche dell'accorciamento in profondità del braccio, che in frontale cambia mentre
+   l'angolo proiettato resta quasi fermo. Serve un minimo di larghezza, altrimenti la
+   stima è rumore. */
+function poseDrop(lm,aspect){
+  if(!lm||!lm.length||!CAM.armSide)return null;
+  const arm=POSE_ARMS.find(a=>a[0]===CAM.armSide);if(!arm)return null;
+  const s=lm[arm[1]],w=lm[arm[3]],l=lm[11],r=lm[12];
+  if(!s||!w||!l||!r)return null;
+  if(((s.visibility??1)+(w.visibility??1))/2<POSE_TUNE.minVis)return null;
+  const sw=Math.hypot((l.x-r.x)*aspect,l.y-r.y);
+  if(sw<.02)return null;
+  return (w.y-s.y)/sw;
+}
 /* Velocità dei landmark tra due inferenze consecutive, in unità normalizzate al secondo:
    alimenta la proiezione in avanti e l'accorciamento del filtro quando ci si muove.
    Aggiornata solo su inferenze consecutive, così un fermo immagine non crea salti. */
@@ -1219,7 +1243,7 @@ function camUi(now){
   if(CAM.error){if(s)s.textContent=CAM.error}
   else if(CAM.poseState==='ready'){
     const a=CAM.angle;
-    if(s)s.textContent=a==null?'Inquadra il braccio':'Posa · gomito '+(CAM.posePhase==='down'?'giù':'su')+' '+Math.round(a)+'°';
+    if(s)s.textContent=a==null?'Inquadra il braccio':'Posa · gomito '+(CAM.posePhase==='down'?'giù':'su')+' '+Math.round(a)+'°'+(CAM.drop==null?'':' · S/P '+CAM.drop.toFixed(2));
     if(l)l.style.width=Math.min(100,Math.max(0,a==null?0:(180-a)/90*100)).toFixed(0)+'%';
   }else if(CAM.poseState==='loading'){
     if(s)s.textContent='Carico il modello di posa…';
@@ -1249,12 +1273,11 @@ function cameraFrame(){
         poseTrack(lm,now);
         const ang=poseAngle(lm,CAM.aspect);
         if(ang!=null){
-          CAM.lostAt=0;CAM.angle=ang;
-          if(poseRepState(ang,now)){CAM.poseLastRep=now;cameraCount()}
-        }else if(!CAM.lostAt){
-          CAM.lostAt=now; // tolleranza: braccio fuori campo per un attimo non butta via la rep
-        }else if(now-CAM.lostAt>=POSE_TUNE.graceMs){
-          CAM.angle=null;CAM.armSide=null;CAM.posePhase='up';
+          CAM.lostAt=0;CAM.angle=ang;CAM.drop=poseDrop(lm,CAM.aspect);
+          if(poseRepState(ang,CAM.drop,now)){CAM.poseLastRep=now;cameraCount()}
+        }else{
+          CAM.lostAt=CAM.lostAt||now; // tolleranza: braccio fuori campo per un attimo
+          if(now-CAM.lostAt>=POSE_TUNE.graceMs){CAM.angle=null;CAM.drop=null;CAM.armSide=null;CAM.posePhase='up'}
         }
       }
     }else{
@@ -1275,7 +1298,7 @@ function cameraPanel(){
     <div class="row sp" style="margin-top:9px"><span class="chip">${CAM.poseState==='ready'?'Posa attiva':CAM.poseState==='loading'?'Carico posa…':'Solo movimento'}</span>${CAM.poseState==='error'?`<button class="btn flat sm" onclick="poseLoad()">${ic('refresh','ic-xs')} Riprova modello</button>`:''}</div>
     <div class="cam-controls"><span class="muted" style="font-size:12px">Correggi il totale</span><span class="stepper"><button onclick="cameraAdjust(-1)" aria-label="Togli una ripetizione">${ic('minus','ic-sm')}</button><button onclick="cameraAdjust(1)" aria-label="Aggiungi una ripetizione">${ic('plus','ic-sm')}</button></span></div>
     <div class="cam-actions"><button class="btn primary" id="cam-commit" onclick="cameraCommit()" ${CAM.count<1?'disabled':''}>${ic('check','ic-sm')} Aggiungi serie</button><button class="btn ghost" onclick="cameraReset()">${ic('reset','ic-sm')} Azzera</button></div>
-    <p class="cam-note">Con la posa attiva conta l’angolo del gomito, quindi non devi fermarti tra una rep e l’altra. Il modello si scarica una volta dal CDN alla prima apertura e poi resta in cache; senza rete l’app usa il rilevamento di movimento e lì, se perde rep, alza la sensibilità ad Alta. Metti spalle, gomiti e polsi nell’inquadratura, sia di profilo sia con il telefono davanti: il conteggio parte quando un braccio è ben visibile, le gambe possono restare fuori campo. Le linee sul video seguono spalle e braccia e quella verde è il braccio usato per contare. Video elaborato e mai caricato; controlla e correggi prima di salvare.</p></section>`;
+    <p class="cam-note">Con la posa attiva conta l’angolo del gomito, quindi non devi fermarti tra una rep e l’altra. Il modello si scarica una volta dal CDN alla prima apertura e poi resta in cache; senza rete l’app usa il rilevamento di movimento e lì, se perde rep, alza la sensibilità ad Alta. Metti spalle, gomiti e polsi nell’inquadratura, sia di profilo sia con il telefono davanti: il conteggio parte quando un braccio è ben visibile, le gambe possono restare fuori campo. In frontale l’angolo del gomito si appiattisce, quindi conta anche il secondo segnale (S/P nello stato): la spalla che scende verso il polso rispetto alla larghezza delle spalle. Le linee sul video seguono spalle e braccia e quella verde è il braccio usato per contare. Video elaborato e mai caricato; controlla e correggi prima di salvare.</p></section>`;
 }
 
 function dash(){
