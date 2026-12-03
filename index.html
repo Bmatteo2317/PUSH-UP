@@ -1056,9 +1056,10 @@ function cameraCommit(){if(CAM.count<1){toast('Nessuna ripetizione da aggiungere
       400 ms, così non si perde la rep in corso.
       In frontale l'angolo proiettato si accorcia poco, quindi conta anche il
       secondo segnale: quanto la spalla scende verso il polso, in unità di
-      larghezza delle spalle (vedi poseDrop).
+      larghezza delle spalle (vedi poseDrop). Di profilo il segnale si scarta.
       Limiti: discesa <= 110 gradi o spalla-polso <= 0,50, risalita >= 150 gradi
-      o spalla-polso >= 0,80 (isteresi), permanenza minima in basso 120 ms,
+      o spalla-polso >= 0,80 (0,30 sopra la discesa: isteresi), permanenza
+      minima in basso 120 ms,
       confidenza minima del lato 0,5, massimo 1 inferenza ogni 60 ms,
       cooldown 220 ms tra due rep.
    2) MOVIMENTO (fallback se il modello non si carica, ad es. offline):
@@ -1074,8 +1075,11 @@ const CAM_SENS_KEYS=[['alta','Alta'],['normale','Normale'],['bassa','Bassa']];
 const CAM_TUNE={w:96,h:72,delta:18,minMs:180,maxMs:4000,cooldownMs:220,sampleMs:40,uiMs:120};
 const POSE_TUNE={down:110,up:150,minDownMs:120,minVis:.5,inferMs:60,graceMs:400};
 /* Secondo segnale, per la vista frontale: spalla sopra il polso in unità di larghezza
-   delle spalle. In alto vale più di 1, a terra scende sotto 0,5. */
-const POSE_DROP={down:.5,up:.8};
+   delle spalle. In alto vale più di 1, a terra scende sotto 0,5. La soglia alta è
+   relativa alla discesa (gap sopra), così l'isteresi resta anche regolando down.
+   Vale solo con le spalle larghe in orizzontale: di profilo sono sovrapposte, il
+   rapporto schizza e farebbe risalire la rep appena esce dai 110 gradi. */
+const POSE_DROP={down:.5,gap:.3,minSpan:.07};
 const POSE_ARMS=[['L',11,13,15],['R',12,14,16]];
 /* Inseguimento visivo: la costante di tempo va da POSE_SMOOTH_MS da fermi (niente
    vibrazione) a POSE_FAST_MS quando il punto corre a POSE_SPEED unità normalizzate al
@@ -1120,7 +1124,7 @@ function poseAngle(lm,aspect){
 }
 function poseRepState(angle,drop,now){
   if(angle==null||!isFinite(angle))return false;
-  const lowDrop=drop!=null&&drop<=POSE_DROP.down, highDrop=drop!=null&&drop>=POSE_DROP.up;
+  const lowDrop=drop!=null&&drop<=POSE_DROP.down, highDrop=drop!=null&&drop>=POSE_DROP.down+POSE_DROP.gap;
   if(CAM.posePhase!=='down'){
     if(angle<=POSE_TUNE.down||lowDrop){CAM.posePhase='down';CAM.poseDownAt=now}
     return false;
@@ -1192,17 +1196,18 @@ function drawPose(now){
    delle spalle: 1 = una spalla di distanza, valori piccoli = corpo sceso verso le mani.
    Non ripete l'angolo del gomito con altri numeri: il rapporto sulle spalle tiene conto
    anche dell'accorciamento in profondità del braccio, che in frontale cambia mentre
-   l'angolo proiettato resta quasi fermo. Serve un minimo di larghezza, altrimenti la
-   stima è rumore. */
+   l'angolo proiettato resta quasi fermo. Di profilo però le spalle si sovrappongono: la
+   larghezza crolla, il rapporto esplode e supera subito la soglia di risalita. Lì il
+   segnale non porta informazione, quindi si scarta e resta il solo angolo del gomito. */
 function poseDrop(lm,aspect){
   if(!lm||!lm.length||!CAM.armSide)return null;
   const arm=POSE_ARMS.find(a=>a[0]===CAM.armSide);if(!arm)return null;
   const s=lm[arm[1]],w=lm[arm[3]],l=lm[11],r=lm[12];
   if(!s||!w||!l||!r)return null;
   if(((s.visibility??1)+(w.visibility??1))/2<POSE_TUNE.minVis)return null;
-  const sw=Math.hypot((l.x-r.x)*aspect,l.y-r.y);
-  if(sw<.02)return null;
-  return (w.y-s.y)/sw;
+  const dx=(l.x-r.x)*aspect,span=Math.abs(dx);
+  if(span<POSE_DROP.minSpan)return null;
+  return (w.y-s.y)/Math.hypot(dx,l.y-r.y);
 }
 /* Velocità dei landmark tra due inferenze consecutive, in unità normalizzate al secondo:
    alimenta la proiezione in avanti e l'accorciamento del filtro quando ci si muove.
@@ -1298,7 +1303,7 @@ function cameraPanel(){
     <div class="row sp" style="margin-top:9px"><span class="chip">${CAM.poseState==='ready'?'Posa attiva':CAM.poseState==='loading'?'Carico posa…':'Solo movimento'}</span>${CAM.poseState==='error'?`<button class="btn flat sm" onclick="poseLoad()">${ic('refresh','ic-xs')} Riprova modello</button>`:''}</div>
     <div class="cam-controls"><span class="muted" style="font-size:12px">Correggi il totale</span><span class="stepper"><button onclick="cameraAdjust(-1)" aria-label="Togli una ripetizione">${ic('minus','ic-sm')}</button><button onclick="cameraAdjust(1)" aria-label="Aggiungi una ripetizione">${ic('plus','ic-sm')}</button></span></div>
     <div class="cam-actions"><button class="btn primary" id="cam-commit" onclick="cameraCommit()" ${CAM.count<1?'disabled':''}>${ic('check','ic-sm')} Aggiungi serie</button><button class="btn ghost" onclick="cameraReset()">${ic('reset','ic-sm')} Azzera</button></div>
-    <p class="cam-note">Con la posa attiva conta l’angolo del gomito, quindi non devi fermarti tra una rep e l’altra. Il modello si scarica una volta dal CDN alla prima apertura e poi resta in cache; senza rete l’app usa il rilevamento di movimento e lì, se perde rep, alza la sensibilità ad Alta. Metti spalle, gomiti e polsi nell’inquadratura, sia di profilo sia con il telefono davanti: il conteggio parte quando un braccio è ben visibile, le gambe possono restare fuori campo. In frontale l’angolo del gomito si appiattisce, quindi conta anche il secondo segnale (S/P nello stato): la spalla che scende verso il polso rispetto alla larghezza delle spalle. Le linee sul video seguono spalle e braccia e quella verde è il braccio usato per contare. Video elaborato e mai caricato; controlla e correggi prima di salvare.</p></section>`;
+    <p class="cam-note">Con la posa attiva conta l’angolo del gomito, quindi non devi fermarti tra una rep e l’altra. Il modello si scarica una volta dal CDN alla prima apertura e poi resta in cache; senza rete l’app usa il rilevamento di movimento e lì, se perde rep, alza la sensibilità ad Alta. Metti spalle, gomiti e polsi nell’inquadratura, sia di profilo sia con il telefono davanti: il conteggio parte quando un braccio è ben visibile, le gambe possono restare fuori campo. In frontale l’angolo del gomito si appiattisce, quindi conta anche il secondo segnale (S/P nello stato): la spalla che scende verso il polso rispetto alla larghezza delle spalle, usato solo quando le spalle si vedono larghe; di profilo conta il solo angolo. Le linee sul video seguono spalle e braccia e quella verde è il braccio usato per contare. Video elaborato e mai caricato; controlla e correggi prima di salvare.</p></section>`;
 }
 
 function dash(){
