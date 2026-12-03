@@ -20,8 +20,9 @@ const MODE_TYPE = 2;     // ripetuta finita: di quale tipo era? (il recupero è 
 const MODE_REST = 3;     // recupero in corso
 const MODE_SUMMARY = 4;  // resoconto prima di salvare l'attività
 
-// Passi selezionabili con swipe su / giù durante la ripetuta.
-const STEPS = [1, 5, 10, 20];
+// Passi selezionabili con swipe su / giù durante la ripetuta: -5 corregge una
+// flessione contata per sbaglio, gli altri aggiungono. Si parte da +5.
+const STEPS = [-5, 5, 10, 20];
 
 // Misure delle tre righe del tipo: usate dal disegno e dal tocco.
 const ROW_H = 42;
@@ -38,6 +39,7 @@ class PushUpView extends Ui.View {
     hidden var mKind as Lang.Number = 0;      // tipo evidenziato
     hidden var mRestStart as Lang.Number = 0; // secondi di inizio recupero
     hidden var mStartAt as Lang.Number = 0;   // secondi di inizio allenamento
+    hidden var mClosed as Lang.Boolean = false; // resoconto confermato: si chiude
     hidden var mTimer as Timer.Timer;
 
     function initialize() {
@@ -63,6 +65,9 @@ class PushUpView extends Ui.View {
     // Dito sullo schermo: avvia l'attività, somma il passo, sceglie la riga toccata.
     // x, y sono i pixel del punto toccato.
     function screenTap(x as Lang.Number, y as Lang.Number) as Void {
+        if (mClosed) {
+            return;
+        }
         if (mMode == MODE_IDLE) {
             openWorkout();
         } else if (mMode == MODE_WORK) {
@@ -85,6 +90,9 @@ class PushUpView extends Ui.View {
 
     // Tasto in alto: apre il resoconto, poi salva e chiude. Da fermo esce.
     function topButton() as Void {
+        if (mClosed) {
+            return;
+        }
         if (mMode == MODE_IDLE) {
             exitApp();
         } else if (mMode == MODE_SUMMARY) {
@@ -106,12 +114,13 @@ class PushUpView extends Ui.View {
 
     // Tasto in basso: alterna ripetuta e recupero; nel resoconto torna indietro.
     function bottomButton() as Void {
+        if (mClosed) {
+            return;
+        }
         if (mMode == MODE_WORK) {
             endRep();
         } else if (mMode == MODE_TYPE) {
-            confirmKind();
-            Phone.lap();   // fine recupero
-            startWork();
+            confirmKind();   // chiude la ripetuta e resta in recupero
         } else if (mMode == MODE_REST) {
             Phone.lap();   // fine recupero
             startWork();
@@ -127,6 +136,9 @@ class PushUpView extends Ui.View {
     }
 
     function swipe(forward as Lang.Boolean) as Void {
+        if (mClosed) {
+            return;
+        }
         if (mMode == MODE_WORK) {
             mStep = wrap(mStep + (forward ? 1 : -1), STEPS.size());
         } else if (mMode == MODE_TYPE || (mMode == MODE_SUMMARY && mSet > 0)) {
@@ -149,7 +161,7 @@ class PushUpView extends Ui.View {
     function startWork() as Void {
         mMode = MODE_WORK;
         mSet = 0;
-        mStep = 0;
+        mStep = 1;   // +5: -5 serve solo a correggere
         mTimer.stop();
         buzz(50, 40);
         Ui.requestUpdate();
@@ -157,6 +169,9 @@ class PushUpView extends Ui.View {
 
     function addReps(n as Lang.Number) as Void {
         mSet += n;
+        if (mSet < 0) {
+            mSet = 0;   // il -5 non porta mai sotto zero
+        }
         buzz(30, 25);
         Ui.requestUpdate();
     }
@@ -200,10 +215,23 @@ class PushUpView extends Ui.View {
     }
 
     // Chiamata solo quando non resta niente da classificare: niente assegnazioni
-    // implicite nell'uscita.
+    // implicite nell'uscita. Il FIT viene scritto prima che l'app termini, quindi
+    // System.exit() arriva un attimo dopo: se si chiude subito il salvataggio si perde.
     function exitApp() as Void {
+        if (mClosed) {
+            return;
+        }
+        mClosed = true;
         Web.rep(mReps);
-        Phone.save();      // la sessione FIT viene salvata senza aspettare onStop
+        if (Phone.save()) {
+            Ui.requestUpdate();                                 // schermata SALVATO
+            mTimer.start(method(:onExitTimer), 1200, false);    // poi System.exit()
+        } else {
+            System.exit();   // niente FIT da aspettare
+        }
+    }
+
+    function onExitTimer() as Void {
         System.exit();
     }
 
@@ -292,7 +320,9 @@ class PushUpView extends Ui.View {
         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
         dc.clear();
 
-        if (mMode == MODE_WORK) {
+        if (mClosed) {
+            drawClosed(dc);
+        } else if (mMode == MODE_WORK) {
             drawWork(dc);
         } else if (mMode == MODE_TYPE) {
             drawType(dc);
@@ -323,6 +353,15 @@ class PushUpView extends Ui.View {
         footer(dc, w, h, Ui.loadResource(Rez.Strings.StartHint));
     }
 
+        function drawClosed(dc as Graphics.Dc) as Void {
+        var w = dc.getWidth();
+        var h = dc.getHeight();
+
+        header(dc, w, h, Ui.loadResource(Rez.Strings.SavedLabel), COLOR_VOLT);
+        drawNumber(dc, w, h, mReps, Graphics.COLOR_WHITE);
+        centerText(dc, w, h * 66 / 100, Ui.loadResource(Rez.Strings.SavedHint), COLOR_DIM);
+    }
+
     function drawWork(dc as Graphics.Dc) as Void {
         var w = dc.getWidth();
         var h = dc.getHeight();
@@ -333,8 +372,7 @@ class PushUpView extends Ui.View {
         footer(dc, w, h, Ui.loadResource(Rez.Strings.WorkHint));
     }
 
-    function drawRest(dc as Graphics.Dc) as Void {
-        var w = dc.getWidth();
+    function drawRest(dc as Graphics.Dc) as Void {        var w = dc.getWidth();
         var h = dc.getHeight();
 
         header(dc, w, h, Ui.loadResource(Rez.Strings.RestLabel), COLOR_VOLT);
@@ -434,7 +472,8 @@ class PushUpView extends Ui.View {
             dc.fillRoundedRectangle(x, y, chipW, chipH, chipH / 2);
             dc.setColor(active ? Graphics.COLOR_BLACK : COLOR_DIM, Graphics.COLOR_TRANSPARENT);
             dc.drawText(x + (chipW / 2), y + ((chipH - th) / 2), Graphics.FONT_XTINY,
-                        "+" + STEPS[i].toString(), Graphics.TEXT_JUSTIFY_CENTER);
+                        ((STEPS[i] > 0) ? "+" : "") + STEPS[i].toString(),
+                        Graphics.TEXT_JUSTIFY_CENTER);
             x += chipW + gap;
         }
     }

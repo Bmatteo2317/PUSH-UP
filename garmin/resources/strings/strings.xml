@@ -13,6 +13,8 @@
     <string id="TypeQuestion">QUALE TIPO?</string>
     <string id="TypeHint">TAP · CONFERMA</string>
     <string id="SummaryLabel">RESOCONTO</string>
+    <string id="SavedLabel">SALVATO</string>
+    <string id="SavedHint">GARMIN CONNECT</string>
     <string id="SummaryHint">SOTTO TORNA · ENTER SALVA</string>
     <string id="PendingType">DI CHE TIPO?</string>
     <string id="TypeHintSave">TAP SCEGLI IL TIPO</string>
