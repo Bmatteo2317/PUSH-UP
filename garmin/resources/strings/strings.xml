@@ -15,7 +15,7 @@
     <string id="SummaryLabel">RESOCONTO</string>
     <string id="SummaryHint">SOTTO TORNA · ENTER SALVA</string>
     <string id="PendingType">DI CHE TIPO?</string>
-    <string id="TypeHintSave">TAP SCEGLI · ENTER SALVA</string>
+    <string id="TypeHintSave">TAP SCEGLI IL TIPO</string>
     <string id="KindWide">LARGHE</string>
     <string id="KindClose">STRETTE</string>
     <string id="KindDiamond">DIAMOND</string>

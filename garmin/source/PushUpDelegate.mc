@@ -24,8 +24,10 @@ class PushUpDelegate extends Ui.BehaviorDelegate {
         return false;
     }
 
+    // Il punto toccato serve a scegliere la riga giusta del tipo.
     function onTap(event as Ui.ClickEvent) as Lang.Boolean {
-        mView.screenTap();
+        var point = event.getCoordinates();
+        mView.screenTap(point[0], point[1]);
         return true;
     }
 

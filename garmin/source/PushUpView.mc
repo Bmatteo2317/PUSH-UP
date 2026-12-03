@@ -23,6 +23,10 @@ const MODE_SUMMARY = 4;  // resoconto prima di salvare l'attività
 // Passi selezionabili con swipe su / giù durante la ripetuta.
 const STEPS = [1, 5, 10, 20];
 
+// Misure delle tre righe del tipo: usate dal disegno e dal tocco.
+const ROW_H = 42;
+const ROW_GAP = 8;
+
 class PushUpView extends Ui.View {
 
     hidden var mMode as Lang.Number = MODE_IDLE;
@@ -56,17 +60,24 @@ class PushUpView extends Ui.View {
 
     /* ==================== Input ==================== */
 
-    // Dito sullo schermo: avvia l'attività, somma il passo, conferma il tipo.
-    function screenTap() as Void {
+    // Dito sullo schermo: avvia l'attività, somma il passo, sceglie la riga toccata.
+    // x, y sono i pixel del punto toccato.
+    function screenTap(x as Lang.Number, y as Lang.Number) as Void {
         if (mMode == MODE_IDLE) {
             openWorkout();
         } else if (mMode == MODE_WORK) {
             addReps(STEPS[mStep]);
         } else if (mMode == MODE_TYPE) {
+            if (!pickRow(y)) {
+                return;   // fuori dalle righe: non si conferma niente
+            }
             confirmKind();
             buzz(45, 35);
         } else if (mMode == MODE_SUMMARY) {
-            settlePending();   // assegna la ripetuta al tipo evidenziato
+            if (mSet <= 0 || !pickRow(y)) {
+                return;
+            }
+            settlePending();
             buzz(30, 25);
             Ui.requestUpdate();
         }
@@ -77,7 +88,13 @@ class PushUpView extends Ui.View {
         if (mMode == MODE_IDLE) {
             exitApp();
         } else if (mMode == MODE_SUMMARY) {
-            exitApp();   // il resoconto è già stato visto: enter conferma e salva
+            if (mSet > 0) {
+                // Una ripetuta è ancora da classificare: enter non le assegna un
+                // tipo a caso, deve prima sceglierlo il dito.
+                buzz(0, 140);
+                return;
+            }
+            exitApp();   // resoconto rivisto e completo: enter conferma e salva
         } else {
             mBackMode = mMode;
             mMode = MODE_SUMMARY;
@@ -182,8 +199,9 @@ class PushUpView extends Ui.View {
         Web.rep(mReps);
     }
 
+    // Chiamata solo quando non resta niente da classificare: niente assegnazioni
+    // implicite nell'uscita.
     function exitApp() as Void {
-        settlePending();   // eventuale ripetuta non ancora classificata
         Web.rep(mReps);
         Phone.save();      // la sessione FIT viene salvata senza aspettare onStop
         System.exit();
@@ -223,6 +241,33 @@ class PushUpView extends Ui.View {
             return Ui.loadResource(Rez.Strings.KindClose);
         }
         return Ui.loadResource(Rez.Strings.KindDiamond);
+    }
+
+    // Le righe stanno a un'altezza diversa nel tipo e nel resoconto: geometria
+    // condivisa fra disegno e tocco.
+    function rowsTop(h as Lang.Number) as Lang.Number {
+        return (mMode == MODE_SUMMARY) ? (h * 34 / 100) : (h * 32 / 100);
+    }
+
+    function rowAt(y as Lang.Number) as Lang.Number {
+        var top = rowsTop(System.getDeviceSettings().screenHeight);
+        for (var i = 0; i < 3; i++) {
+            var y0 = top + (i * (ROW_H + ROW_GAP));
+            if (y >= y0 && y < y0 + ROW_H) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    // Vero se il dito ha centrato una riga; in quel caso la evidenzia.
+    function pickRow(y as Lang.Number) as Lang.Boolean {
+        var index = rowAt(y);
+        if (index < 0) {
+            return false;
+        }
+        mKind = index;
+        return true;
     }
 
     function wrap(index as Lang.Number, size as Lang.Number) as Lang.Number {
@@ -311,7 +356,7 @@ class PushUpView extends Ui.View {
         centerText(dc, w, h * 23 / 100,
                    mSet.toString() + " " + Ui.loadResource(Rez.Strings.SetLabel) + "  " + clock(mRestStart),
                    COLOR_DIM);
-        drawTypeRows(dc, w, h, h * 32 / 100);
+        drawTypeRows(dc, w, h);
         footer(dc, w, h, Ui.loadResource(Rez.Strings.TypeHint));
     }
 
@@ -330,7 +375,7 @@ class PushUpView extends Ui.View {
             centerText(dc, w, h * 26 / 100,
                        mSet.toString() + " " + Ui.loadResource(Rez.Strings.PendingType),
                        Graphics.COLOR_WHITE);
-            drawTypeRows(dc, w, h, h * 34 / 100);
+            drawTypeRows(dc, w, h);
             footer(dc, w, h, Ui.loadResource(Rez.Strings.TypeHintSave));
             return;
         }
@@ -395,21 +440,19 @@ class PushUpView extends Ui.View {
     }
 
     // Tre righe per il tipo: quella scelta è piena in volt.
-    function drawTypeRows(dc as Graphics.Dc, w as Lang.Number, h as Lang.Number, top as Lang.Number) as Void {
+    function drawTypeRows(dc as Graphics.Dc, w as Lang.Number, h as Lang.Number) as Void {
         var side = 48;
-        var rowH = 42;
-        var gap = 8;
         var th = dc.getFontHeight(Graphics.FONT_SMALL);
-        var y = top;
+        var y = rowsTop(h);
 
         for (var i = 0; i < 3; i++) {
             var active = (i == mKind);
             dc.setColor(active ? COLOR_VOLT : COLOR_TRACK, active ? COLOR_VOLT : COLOR_TRACK);
-            dc.fillRoundedRectangle(side, y, w - (side * 2), rowH, 12);
+            dc.fillRoundedRectangle(side, y, w - (side * 2), ROW_H, 12);
             dc.setColor(active ? Graphics.COLOR_BLACK : COLOR_DIM, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(w / 2, y + ((rowH - th) / 2), Graphics.FONT_SMALL, kindName(i),
+            dc.drawText(w / 2, y + ((ROW_H - th) / 2), Graphics.FONT_SMALL, kindName(i),
                         Graphics.TEXT_JUSTIFY_CENTER);
-            y += rowH + gap;
+            y += ROW_H + ROW_GAP;
         }
     }
 
