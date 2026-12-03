@@ -1511,6 +1511,7 @@ function hist(){
   h+=`<section class="card hist-sum"><div class="stat"><b>${ds.length}</b><small>sessioni</small></div>
     <div class="stat"><b>${fmtNum(tot)}</b><small>rep totali</small></div>
     <div class="stat"><b>${(tot/ds.length).toFixed(0)}</b><small>media</small></div></section>`;
+  h+=streakCalendar();
   let mon='',monthTot=0,monthDays=0;
   const closeMonth=()=>{if(mon)h+=`<div class="month-label"><span></span><span>${monthDays} gg · ${monthTot} rep</span></div></section>`};
   ds.forEach(d=>{
