@@ -1,6 +1,7 @@
 using Toybox.Activity;
 using Toybox.ActivityRecording;
 using Toybox.Lang;
+using Toybox.System as Sys;
 
 // Collegamento con l'app del telefono: la sessione registrata dal watch viene
 // sincronizzata da Garmin Connect come allenamento forza.
@@ -24,26 +25,42 @@ module Phone {
         }
     }
 
-    function save() as Void {
+    // Ferma e scrive il FIT. Torna true solo se la scrittura è stata accettata:
+    // se torna false l'attività non arriverà su Garmin Connect.
+    function save() as Lang.Boolean {
         var session = mSession;
         mSession = null;
         if (session == null) {
-            return;
+            return false;
         }
-        session.stop();
-        session.save();
+        try {
+            session.stop();
+            var saved = session.save();
+            Sys.println("Flessioni: save=" + saved.toString());
+            return saved;
+        } catch (e) {
+            Sys.println("Flessioni: errore salvataggio " + e.toString());
+            return false;
+        }
     }
 
     function startSession() as Void {
-        // null se il device non registra FIT o se un'attività è già in corso.
+        try {
+            beginSession();
+        } catch (e) {
+            Sys.println("Flessioni: createSession " + e.toString());
+        }
+    }
+
+    function beginSession() as Void {
         var session = ActivityRecording.createSession({
             :name => "Flessioni",
             :sport => Activity.SPORT_TRAINING,
             :subSport => Activity.SUB_SPORT_STRENGTH_TRAINING
         });
-        if (session != null) {
-            session.start();
-            mSession = session;
-        }
+
+        session.start();
+        mSession = session;
+        Sys.println("Flessioni: sessione FIT avviata");
     }
 }

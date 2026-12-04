@@ -7,11 +7,12 @@ col tasto in basso, tipo scelto a fine ripetuta.
 | Cosa | Come |
 | --- | --- |
 | Aprire l'attività | tap sullo schermo |
-| Ripetuta in corso | i tap sommano il passo scelto (**+1 / +5 / +10 / +20**) |
+| Ripetuta in corso | i tap sommano il passo scelto (**-5 / +5 / +10 / +20**, si parte da +5) |
+| Correggere una flessione di troppo | passo **-5**: toglie 5 e non scende mai sotto zero |
 | Cambiare passo | swipe **su** / **giù** durante la ripetuta |
 | Fine ripetuta → parte il recupero | tasto in basso a destra (**esc**) |
-| Fine recupero → parte la ripetuta | tasto in basso a destra di nuovo |
-| Tipo della ripetuta | chiesto a fine ripetuta mentre il recupero scorre: **Larghe / Strette / Diamond**, swipe per scorrere, tap per confermare |
+| Fine recupero → parte la ripetuta | tasto in basso a destra, **dopo** aver chiuso il tipo: chiudere il tipo non fa ripartire nulla da solo |
+| Tipo della ripetuta | chiesto a fine ripetuta mentre il recupero scorre: **Larghe / Strette / Diamond**; swipe per scorrere, tap **sulla riga toccata** per sceglierla (fuori dalle righe il tap non fa niente) |
 | Fine allenamento | tasto in alto a destra (**enter**): apre il **RESOCONTO** |
 | Salvare | nel resoconto, **enter** di nuovo: salva la sessione FIT, manda il totale al sito ed esce |
 | Torna indietro dal resoconto | tasto in basso: si riprende dalla fase in cui eri, senza salvare |
@@ -61,6 +62,12 @@ Non serve installare nulla sul telefono: basta che il watch sia accoppiato con *
 - Uscendo dall'app la sessione viene salvata (`onStop`) e sincronizzata: la trovi in
   Garmin Connect → **Attività** con il nome *Flessioni*, con durata e frequenza cardiaca
   registrate dal watch.
+- Il salvataggio avviene prima di terminare: `session.save()` scrive il FIT, l'app mostra
+  `SALVATO` e solo dopo ~1 secondo chiama `System.exit()`. Chiudere subito dopo il salvataggio
+  è il modo più comune di perdere l'attività (il file non viene finalizzato).
+- L'esito di creazione e salvataggio finisce in `GARMIN/APPS/LOGS/CIQ_LOG.YML`
+  (`Flessioni: sessione FIT avviata`, `Flessioni: save=true`): se l'attività non arriva su
+  Garmin Connect, quel log dice subito se il problema è sul watch o nella sincronizzazione.
 
 ### Secondo canale: il sito Push-Up Tracker
 
@@ -106,10 +113,11 @@ contenuto centrale, riga sottile e suggerimento in basso.
 - **Oggi** (fermo) — numero centrale (`FONT_NUMBER_THAI_HOT`), barra obiettivo 4 px in volt
   `#C8F751` (a obiettivo raggiunto il numero diventa volt), `OBIETTIVO 100` a sinistra e la
   ripartizione `L 20  S 10  D 5` a destra, in basso `TAP · INIZIA`.
-- **Ripetuta** — numero della ripetuta e quattro pillole `+1 +5 +10 +20`, quella attiva piena in
+- **Ripetuta** — numero della ripetuta e quattro pillole `-5 +5 +10 +20`, quella attiva piena in
   volt con testo nero, le altre in grafite con testo grigio; in basso `SOTTO · RECUPERO`.
 - **Tipo** — pillola `RECUPERO`, `QUALE TIPO?`, la ripetuta chiusa con il tempo di recupero e le
-  tre righe arrotondate `LARGHE / STRETTE / DIAMOND`, quella scelta piena in volt.
+  tre righe arrotondate `LARGHE / STRETTE / DIAMOND`, quella scelta piena in volt. Il tap
+  sceglie la riga sotto il dito, non quella evidenziata dallo swipe.
 - **Recupero** — cronometro in `FONT_NUMBER_MEDIUM`, `OGGI n` sotto, `SOTTO · RIPETUTA`.
 - **Resoconto** — `OGGI 45  3 SERIE  6:32`, totale grande e ripartizione; se resta una ripetuta
   non classificata mostra `12 DI CHE TIPO?` con le tre righe, così la scegli prima di salvare.
@@ -124,18 +132,19 @@ Adattata a 454×454 (45 mm) e 390×390 (41 mm).
 | fermo | tap | ripetuta (parte anche la sessione FIT) |
 | ripetuta | tap / swipe su-giù | resta: somma il passo / cambia passo |
 | ripetuta | sotto | tipo + recupero (solo con almeno 1 flessione) |
-| tipo | tap | recupero (la ripetuta entra nel totale) |
-| tipo | sotto | recupero e subito la ripetuta successiva |
+| tipo | tap su una riga | recupero con quel tipo (la ripetuta entra nel totale) |
+| tipo | sotto | chiude la ripetuta e resta in recupero (la ripetuta dopo parte con un'altra pressione) |
 | recupero | sotto | ripetuta successiva |
 | qualsiasi fase | sopra | resoconto |
-| resoconto | tap | assegna la ripetuta in sospeso al tipo evidenziato |
+| resoconto | tap su una riga | assegna la ripetuta in sospeso a **quel** tipo; fuori dalle righe niente |
 | resoconto | sotto | torna alla fase di prima, senza salvare |
-| resoconto | sopra | salva la sessione FIT, manda il totale al sito ed esce |
+| resoconto | sopra | solo a ripetuta classificata: salva la sessione FIT, manda il totale al sito ed esce |
 | fermo | sopra | esce |
 
 Casi limite gestiti: **ripetuta a zero** → il tasto sotto non fa niente, non parte il recupero e
 non si creano giri FIT; **uscita con enter** → non salva mai di sorpresa, prima mostra il
-resoconto e solo la seconda pressione salva; **chiusura dall'esterno** durante una ripetuta →
+resoconto, e solo la seconda pressione salva e solo se non resta una ripetuta da classificare
+(altrimenti vibra e non salva, il tipo lo sceglie il dito); **chiusura dall'esterno** durante una ripetuta →
 `onStop` salva la sessione FIT ma la ripetuta non classificata non entra nel totale;
 **riapertura** → si riparte da `OGGI` con i contatori del giorno letti da `Application.Storage`.
 
