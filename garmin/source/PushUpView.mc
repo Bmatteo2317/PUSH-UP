@@ -35,6 +35,7 @@ class PushUpView extends Ui.View {
     hidden var mReps as Lang.Number = 0;      // totale di oggi
     hidden var mSet as Lang.Number = 0;       // flessioni della ripetuta in corso
     hidden var mSets as Lang.Number = 0;      // ripetute confermate in questo allenamento
+    hidden var mWorkReps as Lang.Number = 0;  // flessioni di questo allenamento (finiscono nel FIT)
     hidden var mStep as Lang.Number = 0;      // indice in STEPS
     hidden var mKind as Lang.Number = 0;      // tipo evidenziato
     hidden var mRestStart as Lang.Number = 0; // secondi di inizio recupero
@@ -154,6 +155,7 @@ class PushUpView extends Ui.View {
     function openWorkout() as Void {
         mStartAt = Time.now().value();
         mSets = 0;
+        mWorkReps = 0;
         Phone.begin();
         startWork();
     }
@@ -208,10 +210,12 @@ class PushUpView extends Ui.View {
             return;
         }
         Store.add(Store.KINDS[mKind], mSet);
+        mWorkReps += mSet;
         mReps = Store.reps();
         mSet = 0;
         mSets += 1;
         Web.rep(mReps);
+        Phone.total(mWorkReps);   // numero di flessioni di questo allenamento, dentro il FIT
     }
 
     // Chiamata solo quando non resta niente da classificare: niente assegnazioni
@@ -223,6 +227,7 @@ class PushUpView extends Ui.View {
         }
         mClosed = true;
         Web.rep(mReps);
+        Phone.total(mWorkReps);
         if (Phone.save()) {
             Ui.requestUpdate();                                 // schermata SALVATO
             mTimer.start(method(:onExitTimer), 1200, false);    // poi System.exit()

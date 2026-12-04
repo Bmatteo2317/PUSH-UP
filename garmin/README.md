@@ -19,7 +19,7 @@ col tasto in basso, tipo scelto a fine ripetuta.
 | Uscire | da fermo **esc** esce come sempre; durante l'allenamento **esc** cambia fase
 | Obiettivo | 100 al giorno, si cambia nella costante `DAILY_GOAL` in `source/PushUpView.mc` |
 | Reset automatico | a mezzanotte i contatori del giorno prima vengono azzerati |
-| Telefono (Garmin Connect) | la giornata finisce in una sessione FIT, un giro per ogni cambio di fase |
+| Telefono (Garmin Connect) | la giornata finisce in una sessione FIT, un giro per ogni cambio di fase e il totale di flessioni come dato di riepilogo dell'attività |
 | Sito Push-Up Tracker | a ogni ripetuta confermata si aggiorna il totale del giorno su `/api/watch` (se configurato) |
 
 ## Input: cosa arriva davvero dal Venu 4
@@ -57,6 +57,11 @@ Non serve installare nulla sul telefono: basta che il watch sia accoppiato con *
 - Al primo tap l'app apre una registrazione FIT
   (`Toybox.ActivityRecording`, permesso `Fit` dichiarato nel `manifest.xml`) di tipo
   *Allenamento forza*.
+- Il numero di flessioni dell'allenamento entra nel FIT come campo aggiunto
+  (`Toybox.FitContributor`, permesso `FitContributor`): campo **Flessioni** con unità `reps`,
+  agganciato al messaggio di sessione (`MESG_TYPE_SESSION`), cioè al riepilogo che Garmin
+  Connect mostra per l'attività. Il valore viene scritto subito prima di `stop()` / `save()`,
+  perché il messaggio di sessione si finalizza alla chiusura.
 - Ogni cambio di fase aggiunge un giro: **N ripetute + N recuperi = 2N giri**, quindi in Garmin
   Connect vedi le ripetute e i recuperi separati.
 - Uscendo dall'app la sessione viene salvata (`onStop`) e sincronizzata: la trovi in
@@ -66,8 +71,9 @@ Non serve installare nulla sul telefono: basta che il watch sia accoppiato con *
   `SALVATO` e solo dopo ~1 secondo chiama `System.exit()`. Chiudere subito dopo il salvataggio
   è il modo più comune di perdere l'attività (il file non viene finalizzato).
 - L'esito di creazione e salvataggio finisce in `GARMIN/APPS/LOGS/CIQ_LOG.YML`
-  (`Flessioni: sessione FIT avviata`, `Flessioni: save=true`): se l'attività non arriva su
-  Garmin Connect, quel log dice subito se il problema è sul watch o nella sincronizzazione.
+  (`Flessioni: sessione FIT avviata`, `Flessioni: campo FIT reps creato`,
+  `Flessioni: save=true reps=45`): se l'attività non arriva su Garmin Connect, quel log dice
+  subito se il problema è sul watch o nella sincronizzazione.
 
 ### Secondo canale: il sito Push-Up Tracker
 
@@ -102,6 +108,9 @@ Limiti di questa integrazione:
 Limiti della sessione FIT:
 
 - una sessione per apertura dell'app: se apri l'app tre volte in un giorno ottieni tre attività;
+- il conteggio è un campo aggiunto dell'app: compare accanto ai dati dell'attività come
+  **Flessioni**, ma non alimenta i contatori nativi della scheda forza (serie, riposo, volume),
+  che Garmin riempie solo con le serie registrate da un dispositivo Garmin;
 - se il watch si spegne prima di uscire dall'app, la sessione non viene salvata;
 - il totale giornaliero resta comunque sul watch (`Application.Storage`), indipendente dal FIT.
 
@@ -178,11 +187,11 @@ Da terminale, con SDK e Java nel PATH:
 ## File
 
 ```
-manifest.xml            app watch-app, permesso Fit, prodotti venu445mm/venu441mm
+manifest.xml            app watch-app, permessi Fit e FitContributor, prodotti venu445mm/venu441mm
 source/PushUpApp.mc     entry point, salva la sessione FIT all'uscita
 source/PushUpView.mc    tre schermate (oggi / serie / tipo), passi, vibrazioni, disegno
 source/PushUpDelegate.mc input: onKey (tasto) e onTap (dito) separati, swipe su/giù
-source/Phone.mc         sessione FIT verso Garmin Connect (un giro per serie)
+source/Phone.mc         sessione FIT verso Garmin Connect (un giro per fase, campo Flessioni nel riepilogo)
 source/Web.mc           invio del totale di oggi al sito (/api/watch), asincrono con retry
 source/Store.mc         contatori di oggi per tipo in Application.Storage
 resources/              stringhe ita/eng e icona di lancio

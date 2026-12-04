@@ -11,9 +11,11 @@
             <iq:product id="venu441mm" />
         </iq:products>
         <!-- Fit: registrazione della sessione che Garmin Connect mostra sul telefono.
+             FitContributor: campo con il numero di flessioni dentro l'attività.
              Communications: invio delle flessioni al sito, inoltrato dal telefono. -->
         <iq:permissions>
             <iq:uses-permission id="Fit" />
+            <iq:uses-permission id="FitContributor" />
             <iq:uses-permission id="Communications" />
         </iq:permissions>
         <iq:languages>
