@@ -19,7 +19,7 @@ col tasto in basso, tipo scelto a fine ripetuta.
 | Uscire | da fermo **esc** esce come sempre; durante l'allenamento **esc** cambia fase
 | Obiettivo | 100 al giorno, si cambia nella costante `DAILY_GOAL` in `source/PushUpView.mc` |
 | Reset automatico | a mezzanotte i contatori del giorno prima vengono azzerati |
-| Telefono (Garmin Connect) | la giornata finisce in una sessione FIT, un giro per ogni cambio di fase e il totale di flessioni come dato di riepilogo dell'attività |
+| Telefono (Garmin Connect) | l'allenamento finisce in una sessione FIT di tipo *forza*, un giro per ogni cambio di fase, con flessioni, serie e recupero come dati di riepilogo dell'attività |
 | Sito Push-Up Tracker | a ogni ripetuta confermata si aggiorna il totale del giorno su `/api/watch` (se configurato) |
 
 ## Input: cosa arriva davvero dal Venu 4
@@ -57,13 +57,16 @@ Non serve installare nulla sul telefono: basta che il watch sia accoppiato con *
 - Al primo tap l'app apre una registrazione FIT
   (`Toybox.ActivityRecording`, permesso `Fit` dichiarato nel `manifest.xml`) di tipo
   *Allenamento forza*.
-- Il numero di flessioni dell'allenamento entra nel FIT come campo aggiunto
-  (`Toybox.FitContributor`, permesso `FitContributor`): campo **Flessioni** con unità `reps`,
-  agganciato al messaggio di sessione (`MESG_TYPE_SESSION`), cioè al riepilogo che Garmin
-  Connect mostra per l'attività. Il valore viene scritto subito prima di `stop()` / `save()`,
-  perché il messaggio di sessione si finalizza alla chiusura.
-- Ogni cambio di fase aggiunge un giro: **N ripetute + N recuperi = 2N giri**, quindi in Garmin
-  Connect vedi le ripetute e i recuperi separati.
+- I numeri dell'allenamento entrano nel FIT come campi aggiunti (`Toybox.FitContributor`,
+  permesso `FitContributor`), agganciati al messaggio di sessione (`MESG_TYPE_SESSION`), cioè al
+  riepilogo che Garmin Connect mostra per l'attività: **Flessioni** (`reps`), **Serie**
+  (`serie`) e **Recupero** (secondi totali di riposo). I valori vengono riscritti subito prima
+  di `stop()` / `save()`, perché il messaggio di sessione si finalizza alla chiusura.
+- Il recupero si somma da solo: ogni riposo parte a fine ripetuta e si chiude quando parte la
+  ripetuta dopo (o quando salvi), quindi il tempo passato sul resoconto non si perde e anche
+  l'ultimo recupero interrotto entra nel totale.
+- Ogni cambio di fase aggiunge un giro: **N ripetute + N recuperi = 2N giri**, quindi nel FIT
+  ripetute e recuperi restano separati anche come durata.
 - Uscendo dall'app la sessione viene salvata (`onStop`) e sincronizzata: la trovi in
   Garmin Connect → **Attività** con il nome *Flessioni*, con durata e frequenza cardiaca
   registrate dal watch.
@@ -71,9 +74,9 @@ Non serve installare nulla sul telefono: basta che il watch sia accoppiato con *
   `SALVATO` e solo dopo ~1 secondo chiama `System.exit()`. Chiudere subito dopo il salvataggio
   è il modo più comune di perdere l'attività (il file non viene finalizzato).
 - L'esito di creazione e salvataggio finisce in `GARMIN/APPS/LOGS/CIQ_LOG.YML`
-  (`Flessioni: sessione FIT avviata`, `Flessioni: campo FIT reps creato`,
-  `Flessioni: save=true reps=45`): se l'attività non arriva su Garmin Connect, quel log dice
-  subito se il problema è sul watch o nella sincronizzazione.
+  (`Flessioni: sessione FIT avviata`, `Flessioni: campo FIT Flessioni creato`,
+  `Flessioni: save=true reps=45 serie=3 recupero=120`): se l'attività non arriva su Garmin
+  Connect, quel log dice subito se il problema è sul watch o nella sincronizzazione.
 
 ### Secondo canale: il sito Push-Up Tracker
 
@@ -108,9 +111,15 @@ Limiti di questa integrazione:
 Limiti della sessione FIT:
 
 - una sessione per apertura dell'app: se apri l'app tre volte in un giorno ottieni tre attività;
-- il conteggio è un campo aggiunto dell'app: compare accanto ai dati dell'attività come
-  **Flessioni**, ma non alimenta i contatori nativi della scheda forza (serie, riposo, volume),
-  che Garmin riempie solo con le serie registrate da un dispositivo Garmin;
+- flessioni, serie e recupero sono campi aggiunti dell'app: compaiono accanto ai dati
+  dell'attività, ma non alimentano i contatori nativi della scheda forza (serie, riposo,
+  volume) né la *muscle map* di Strava. Quelli Garmin li riempie solo con i messaggi FIT
+  `set` (categoria esercizio, ripetute, peso, durata), che Connect IQ non sa scrivere:
+  `ActivityRecording` sa aggiungere giri e campi, non serie. Per questo l'attività resta di
+  tipo forza ma senza esercizi dentro;
+- la *muscle map* di Strava nasce dagli esercizi registrati nell'attività: puoi aggiungerli a
+  mano dal *workout log* dell'attività su Strava (`Push-up`, serie e ripetute) e la mappa
+  viene generata; in automatico dal watch no;
 - se il watch si spegne prima di uscire dall'app, la sessione non viene salvata;
 - il totale giornaliero resta comunque sul watch (`Application.Storage`), indipendente dal FIT.
 
@@ -128,8 +137,9 @@ contenuto centrale, riga sottile e suggerimento in basso.
   tre righe arrotondate `LARGHE / STRETTE / DIAMOND`, quella scelta piena in volt. Il tap
   sceglie la riga sotto il dito, non quella evidenziata dallo swipe.
 - **Recupero** — cronometro in `FONT_NUMBER_MEDIUM`, `OGGI n` sotto, `SOTTO · RIPETUTA`.
-- **Resoconto** — `OGGI 45  3 SERIE  6:32`, totale grande e ripartizione; se resta una ripetuta
-  non classificata mostra `12 DI CHE TIPO?` con le tre righe, così la scegli prima di salvare.
+- **Resoconto** — `OGGI 45  3 SERIE  6:32`, totale grande, ripartizione e `RECUPERO 3:20`; se
+  resta una ripetuta non classificata mostra `12 DI CHE TIPO?` con le tre righe, così la scegli
+  prima di salvare.
   In basso `SOTTO TORNA · ENTER SALVA` (o `TAP SCEGLI · ENTER SALVA`).
 
 Adattata a 454×454 (45 mm) e 390×390 (41 mm).
@@ -191,7 +201,7 @@ manifest.xml            app watch-app, permessi Fit e FitContributor, prodotti v
 source/PushUpApp.mc     entry point, salva la sessione FIT all'uscita
 source/PushUpView.mc    tre schermate (oggi / serie / tipo), passi, vibrazioni, disegno
 source/PushUpDelegate.mc input: onKey (tasto) e onTap (dito) separati, swipe su/giù
-source/Phone.mc         sessione FIT verso Garmin Connect (un giro per fase, campo Flessioni nel riepilogo)
+source/Phone.mc         sessione FIT verso Garmin Connect (un giro per fase, campi Flessioni/Serie/Recupero)
 source/Web.mc           invio del totale di oggi al sito (/api/watch), asincrono con retry
 source/Store.mc         contatori di oggi per tipo in Application.Storage
 resources/              stringhe ita/eng e icona di lancio
