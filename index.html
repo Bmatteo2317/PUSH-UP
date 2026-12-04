@@ -1050,10 +1050,12 @@ function cameraCommit(){if(CAM.count<1){toast('Nessuna ripetizione da aggiungere
       alla prima apertura della camera. Si misura l'angolo del gomito piu' visibile
       (spalla-gomito-polso) e si conta una rep quando il gomito scende sotto la soglia
       e risale sopra quella di risalita. Non serve fermarsi: conta anche le rep veloci.
-      Vale sia di profilo sia frontale: basta che spalla, gomito e polso di un
-      braccio superino la confidenza minima, le gambe possono restare fuori
-      campo. Se il braccio sparisce per un attimo l'angolo resta com'era per
-      400 ms, così non si perde la rep in corso.
+      Vale sia di profilo sia frontale, ma conta solo con tutto il treno superiore
+      in campo: spalle, gomiti e polsi di tutti e due i lati sopra la confidenza
+      minima (vedi poseUpperBody). Un braccio tagliato dall'inquadratura ferma il
+      conteggio invece di produrre rep a metà. Le gambe possono restare fuori
+      campo. Se il treno superiore sparisce per un attimo l'angolo resta com'era
+      per 400 ms, così non si perde la rep in corso.
       In frontale l'angolo proiettato si accorcia poco, quindi conta anche il
       secondo segnale: quanto la spalla scende verso il polso, in unità di
       larghezza delle spalle (vedi poseDrop). Di profilo il segnale si scarta.
@@ -1081,6 +1083,8 @@ const POSE_TUNE={down:110,up:150,minDownMs:120,minVis:.5,inferMs:60,graceMs:400}
    rapporto schizza e farebbe risalire la rep appena esce dai 110 gradi. */
 const POSE_DROP={down:.5,gap:.3,minSpan:.07};
 const POSE_ARMS=[['L',11,13,15],['R',12,14,16]];
+/* Landmark che devono essere visibili per contare: spalle 11/12, gomiti 13/14, polsi 15/16. */
+const POSE_UPPER=[11,12,13,14,15,16];
 /* Inseguimento visivo: la costante di tempo va da POSE_SMOOTH_MS da fermi (niente
    vibrazione) a POSE_FAST_MS quando il punto corre a POSE_SPEED unità normalizzate al
    secondo, e la posa è proiettata avanti di POSE_LEAD_MS (massimo POSE_LEAD_CAP) per
@@ -1103,6 +1107,12 @@ async function poseLoad(){
   }catch(e){
     CAM.pose=null;CAM.poseState='error';CAM.poseErr=String((e&&e.message)||e).slice(0,140);
   }finally{poseLoading=false;render()}
+}
+/* Tutte e due le spalle e tutte e due le braccia in campo: se un lato è tagliato
+   dall'inquadratura o sotto la confidenza minima il conteggio non parte. */
+function poseUpperBody(lm){
+  if(!lm||!lm.length)return false;
+  return POSE_UPPER.every(i=>lm[i]&&(lm[i].visibility??1)>=POSE_TUNE.minVis);
 }
 function poseAngle(lm,aspect){
   if(!lm||!lm.length)return null;
@@ -1248,7 +1258,7 @@ function camUi(now){
   if(CAM.error){if(s)s.textContent=CAM.error}
   else if(CAM.poseState==='ready'){
     const a=CAM.angle;
-    if(s)s.textContent=a==null?'Inquadra il braccio':'Posa · gomito '+(CAM.posePhase==='down'?'giù':'su')+' '+Math.round(a)+'°'+(CAM.drop==null?'':' · S/P '+CAM.drop.toFixed(2));
+    if(s)s.textContent=a==null?'Inquadra spalle e braccia':'Posa · gomito '+(CAM.posePhase==='down'?'giù':'su')+' '+Math.round(a)+'°'+(CAM.drop==null?'':' · S/P '+CAM.drop.toFixed(2));
     if(l)l.style.width=Math.min(100,Math.max(0,a==null?0:(180-a)/90*100)).toFixed(0)+'%';
   }else if(CAM.poseState==='loading'){
     if(s)s.textContent='Carico il modello di posa…';
@@ -1276,12 +1286,13 @@ function cameraFrame(){
         const res=CAM.pose.detectForVideo(video,now);
         const lm=res&&res.landmarks&&res.landmarks[0];
         poseTrack(lm,now);
-        const ang=poseAngle(lm,CAM.aspect);
-        if(ang!=null){
-          CAM.lostAt=0;CAM.angle=ang;CAM.drop=poseDrop(lm,CAM.aspect);
-          if(poseRepState(ang,CAM.drop,now)){CAM.poseLastRep=now;cameraCount()}
+        if(poseUpperBody(lm)){
+          CAM.lostAt=0;
+          const ang=poseAngle(lm,CAM.aspect);
+          CAM.angle=ang;CAM.drop=ang==null?null:poseDrop(lm,CAM.aspect);
+          if(ang!=null&&poseRepState(ang,CAM.drop,now)){CAM.poseLastRep=now;cameraCount()}
         }else{
-          CAM.lostAt=CAM.lostAt||now; // tolleranza: braccio fuori campo per un attimo
+          CAM.lostAt=CAM.lostAt||now; // tolleranza: spalle o braccia fuori campo per un attimo
           if(now-CAM.lostAt>=POSE_TUNE.graceMs){CAM.angle=null;CAM.drop=null;CAM.armSide=null;CAM.posePhase='up'}
         }
       }
@@ -1303,7 +1314,7 @@ function cameraPanel(){
     <div class="row sp" style="margin-top:9px"><span class="chip">${CAM.poseState==='ready'?'Posa attiva':CAM.poseState==='loading'?'Carico posa…':'Solo movimento'}</span>${CAM.poseState==='error'?`<button class="btn flat sm" onclick="poseLoad()">${ic('refresh','ic-xs')} Riprova modello</button>`:''}</div>
     <div class="cam-controls"><span class="muted" style="font-size:12px">Correggi il totale</span><span class="stepper"><button onclick="cameraAdjust(-1)" aria-label="Togli una ripetizione">${ic('minus','ic-sm')}</button><button onclick="cameraAdjust(1)" aria-label="Aggiungi una ripetizione">${ic('plus','ic-sm')}</button></span></div>
     <div class="cam-actions"><button class="btn primary" id="cam-commit" onclick="cameraCommit()" ${CAM.count<1?'disabled':''}>${ic('check','ic-sm')} Aggiungi serie</button><button class="btn ghost" onclick="cameraReset()">${ic('reset','ic-sm')} Azzera</button></div>
-    <p class="cam-note">Con la posa attiva conta l’angolo del gomito, quindi non devi fermarti tra una rep e l’altra. Il modello si scarica una volta dal CDN alla prima apertura e poi resta in cache; senza rete l’app usa il rilevamento di movimento e lì, se perde rep, alza la sensibilità ad Alta. Metti spalle, gomiti e polsi nell’inquadratura, sia di profilo sia con il telefono davanti: il conteggio parte quando un braccio è ben visibile, le gambe possono restare fuori campo. In frontale l’angolo del gomito si appiattisce, quindi conta anche il secondo segnale (S/P nello stato): la spalla che scende verso il polso rispetto alla larghezza delle spalle, usato solo quando le spalle si vedono larghe; di profilo conta il solo angolo. Le linee sul video seguono spalle e braccia e quella verde è il braccio usato per contare. Video elaborato e mai caricato; controlla e correggi prima di salvare.</p></section>`;
+    <p class="cam-note">Con la posa attiva conta l’angolo del gomito, quindi non devi fermarti tra una rep e l’altra. Il modello si scarica una volta dal CDN alla prima apertura e poi resta in cache; senza rete l’app usa il rilevamento di movimento e lì, se perde rep, alza la sensibilità ad Alta. Metti tutte e due le spalle, i gomiti e i polsi nell’inquadratura, sia di profilo sia con il telefono davanti: il conteggio parte solo quando il treno superiore è tutto visibile, altrimenti resta fermo; le gambe possono restare fuori campo. In frontale l’angolo del gomito si appiattisce, quindi conta anche il secondo segnale (S/P nello stato): la spalla che scende verso il polso rispetto alla larghezza delle spalle, usato solo quando le spalle si vedono larghe; di profilo conta il solo angolo. Le linee sul video seguono spalle e braccia e quella verde è il braccio usato per contare. Video elaborato e mai caricato; controlla e correggi prima di salvare.</p></section>`;
 }
 
 function dash(){
