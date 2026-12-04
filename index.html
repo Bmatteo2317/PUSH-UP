@@ -1051,9 +1051,11 @@ function cameraCommit(){if(CAM.count<1){toast('Nessuna ripetizione da aggiungere
       (spalla-gomito-polso) e si conta una rep quando il gomito scende sotto la soglia
       e risale sopra quella di risalita. Non serve fermarsi: conta anche le rep veloci.
       Vale sia di profilo sia frontale, ma conta solo con tutto il treno superiore
-      in campo: spalle, gomiti e polsi di tutti e due i lati sopra la confidenza
-      minima (vedi poseUpperBody). Un braccio tagliato dall'inquadratura ferma il
-      conteggio invece di produrre rep a metà. Le gambe possono restare fuori
+      in campo: spalle, gomiti e polsi di tutti e due i lati sopra POSE_UPPER_VIS
+      (vedi poseUpperBody; è separata dalla confidenza dell'angolo, così di profilo
+      si può abbassare senza toccare il conteggio). Un braccio tagliato
+      dall'inquadratura ferma il conteggio invece di produrre rep a metà; sull'overlay
+      il giunto sotto soglia resta cerchiato in rosso. Le gambe possono restare fuori
       campo. Se il treno superiore sparisce per un attimo l'angolo resta com'era
       per 400 ms, così non si perde la rep in corso.
       In frontale l'angolo proiettato si accorcia poco, quindi conta anche il
@@ -1085,6 +1087,10 @@ const POSE_DROP={down:.5,gap:.3,minSpan:.07};
 const POSE_ARMS=[['L',11,13,15],['R',12,14,16]];
 /* Landmark che devono essere visibili per contare: spalle 11/12, gomiti 13/14, polsi 15/16. */
 const POSE_UPPER=[11,12,13,14,15,16];
+/* Confidenza richiesta dal solo vincolo spalle-e-braccia, separata da POSE_TUNE.minVis
+   che resta quella dell'angolo: di profilo il lato lontano scende sotto misura e si può
+   abbassare questa senza rendere più permissivo il calcolo dell'angolo. */
+const POSE_UPPER_VIS=.5;
 /* Inseguimento visivo: la costante di tempo va da POSE_SMOOTH_MS da fermi (niente
    vibrazione) a POSE_FAST_MS quando il punto corre a POSE_SPEED unità normalizzate al
    secondo, e la posa è proiettata avanti di POSE_LEAD_MS (massimo POSE_LEAD_CAP) per
@@ -1112,7 +1118,7 @@ async function poseLoad(){
    dall'inquadratura o sotto la confidenza minima il conteggio non parte. */
 function poseUpperBody(lm){
   if(!lm||!lm.length)return false;
-  return POSE_UPPER.every(i=>lm[i]&&(lm[i].visibility??1)>=POSE_TUNE.minVis);
+  return POSE_UPPER.every(i=>lm[i]&&(lm[i].visibility??1)>=POSE_UPPER_VIS);
 }
 function poseAngle(lm,aspect){
   if(!lm||!lm.length)return null;
@@ -1200,6 +1206,18 @@ function drawPose(now){
       ctx.fillStyle=on?'#eaffb0':'#dbe9f5';ctx.fill();
       ctx.lineWidth=2;ctx.strokeStyle=on?'rgba(63,90,13,.9)':'rgba(6,10,16,.75)';ctx.stroke();
     }
+  }
+  /* Giunti del vincolo spalle-e-braccia sotto la confidenza richiesta: cerchiati in rosso
+     anche quando l'armatura salta, così si vede quale lato tiene fermo il conteggio. */
+  for(const i of POSE_UPPER){
+    const p=lm[i],s=show[i];
+    if(!p||!s||(p.visibility??1)>=POSE_UPPER_VIS)continue;
+    const x=s.x*vw*k+ox,y=s.y*vh*k+oy;
+    ctx.strokeStyle='#ff8f8f';ctx.lineWidth=2;
+    ctx.setLineDash([3,3]);
+    ctx.beginPath();ctx.arc(x,y,7,0,Math.PI*2);ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();ctx.moveTo(x-3,y-3);ctx.lineTo(x+3,y+3);ctx.moveTo(x+3,y-3);ctx.lineTo(x-3,y+3);ctx.stroke();
   }
 }
 /* Quanto la spalla sta sopra il polso del braccio misurato, diviso per la larghezza
@@ -1314,7 +1332,7 @@ function cameraPanel(){
     <div class="row sp" style="margin-top:9px"><span class="chip">${CAM.poseState==='ready'?'Posa attiva':CAM.poseState==='loading'?'Carico posa…':'Solo movimento'}</span>${CAM.poseState==='error'?`<button class="btn flat sm" onclick="poseLoad()">${ic('refresh','ic-xs')} Riprova modello</button>`:''}</div>
     <div class="cam-controls"><span class="muted" style="font-size:12px">Correggi il totale</span><span class="stepper"><button onclick="cameraAdjust(-1)" aria-label="Togli una ripetizione">${ic('minus','ic-sm')}</button><button onclick="cameraAdjust(1)" aria-label="Aggiungi una ripetizione">${ic('plus','ic-sm')}</button></span></div>
     <div class="cam-actions"><button class="btn primary" id="cam-commit" onclick="cameraCommit()" ${CAM.count<1?'disabled':''}>${ic('check','ic-sm')} Aggiungi serie</button><button class="btn ghost" onclick="cameraReset()">${ic('reset','ic-sm')} Azzera</button></div>
-    <p class="cam-note">Con la posa attiva conta l’angolo del gomito, quindi non devi fermarti tra una rep e l’altra. Il modello si scarica una volta dal CDN alla prima apertura e poi resta in cache; senza rete l’app usa il rilevamento di movimento e lì, se perde rep, alza la sensibilità ad Alta. Metti tutte e due le spalle, i gomiti e i polsi nell’inquadratura, sia di profilo sia con il telefono davanti: il conteggio parte solo quando il treno superiore è tutto visibile, altrimenti resta fermo; le gambe possono restare fuori campo. In frontale l’angolo del gomito si appiattisce, quindi conta anche il secondo segnale (S/P nello stato): la spalla che scende verso il polso rispetto alla larghezza delle spalle, usato solo quando le spalle si vedono larghe; di profilo conta il solo angolo. Le linee sul video seguono spalle e braccia e quella verde è il braccio usato per contare. Video elaborato e mai caricato; controlla e correggi prima di salvare.</p></section>`;
+    <p class="cam-note">Con la posa attiva conta l’angolo del gomito, quindi non devi fermarti tra una rep e l’altra. Il modello si scarica una volta dal CDN alla prima apertura e poi resta in cache; senza rete l’app usa il rilevamento di movimento e lì, se perde rep, alza la sensibilità ad Alta. Metti tutte e due le spalle, i gomiti e i polsi nell’inquadratura, sia di profilo sia con il telefono davanti: il conteggio parte solo quando il treno superiore è tutto visibile, altrimenti resta fermo e il giunto che manca resta cerchiato in rosso; le gambe possono restare fuori campo. In frontale l’angolo del gomito si appiattisce, quindi conta anche il secondo segnale (S/P nello stato): la spalla che scende verso il polso rispetto alla larghezza delle spalle, usato solo quando le spalle si vedono larghe; di profilo conta il solo angolo. Le linee sul video seguono spalle e braccia e quella verde è il braccio usato per contare. Video elaborato e mai caricato; controlla e correggi prima di salvare.</p></section>`;
 }
 
 function dash(){
