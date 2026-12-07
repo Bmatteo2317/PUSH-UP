@@ -35,9 +35,12 @@ class PushUpView extends Ui.View {
     hidden var mReps as Lang.Number = 0;      // totale di oggi
     hidden var mSet as Lang.Number = 0;       // flessioni della ripetuta in corso
     hidden var mSets as Lang.Number = 0;      // ripetute confermate in questo allenamento
+    hidden var mWorkReps as Lang.Number = 0;  // flessioni di questo allenamento (finiscono nel FIT)
     hidden var mStep as Lang.Number = 0;      // indice in STEPS
     hidden var mKind as Lang.Number = 0;      // tipo evidenziato
-    hidden var mRestStart as Lang.Number = 0; // secondi di inizio recupero
+    hidden var mRestStart as Lang.Number = 0; // secondi di inizio del recupero in corso
+    hidden var mRestTotal as Lang.Number = 0; // recupero già accumulato in questo allenamento
+    hidden var mRestOpen as Lang.Boolean = false; // c'è un recupero che sta scorrendo
     hidden var mStartAt as Lang.Number = 0;   // secondi di inizio allenamento
     hidden var mClosed as Lang.Boolean = false; // resoconto confermato: si chiude
     hidden var mTimer as Timer.Timer;
@@ -123,7 +126,7 @@ class PushUpView extends Ui.View {
             confirmKind();   // chiude la ripetuta e resta in recupero
         } else if (mMode == MODE_REST) {
             Phone.lap();   // fine recupero
-            startWork();
+            startWork();   // chiude il recupero e apre la ripetuta
         } else if (mMode == MODE_SUMMARY) {
             // Torna dove si era; se la ripetuta in sospeso è stata classificata
             // qui, non c'è più niente da chiedere e si torna al recupero.
@@ -154,11 +157,15 @@ class PushUpView extends Ui.View {
     function openWorkout() as Void {
         mStartAt = Time.now().value();
         mSets = 0;
+        mWorkReps = 0;
+        mRestTotal = 0;
+        mRestOpen = false;
         Phone.begin();
         startWork();
     }
 
     function startWork() as Void {
+        closeRest();   // il recupero appena finito entra nel totale
         mMode = MODE_WORK;
         mSet = 0;
         mStep = 1;   // +5: -5 serve solo a correggere
@@ -184,7 +191,7 @@ class PushUpView extends Ui.View {
         Phone.lap();   // un giro per fase, come le ripetute Garmin
         mMode = MODE_TYPE;
         mKind = 0;
-        mRestStart = Time.now().value();
+        openRest();
         startTimer();
         buzz(60, 60);
         Ui.requestUpdate();
@@ -208,10 +215,13 @@ class PushUpView extends Ui.View {
             return;
         }
         Store.add(Store.KINDS[mKind], mSet);
+        mWorkReps += mSet;
         mReps = Store.reps();
         mSet = 0;
         mSets += 1;
         Web.rep(mReps);
+        // Riepilogo dell'allenamento dentro il FIT: flessioni, serie, recupero.
+        Phone.summary(mWorkReps, mSets, restTotal());
     }
 
     // Chiamata solo quando non resta niente da classificare: niente assegnazioni
@@ -223,6 +233,8 @@ class PushUpView extends Ui.View {
         }
         mClosed = true;
         Web.rep(mReps);
+        closeRest();   // anche l'ultimo recupero, se era in corso, entra nel totale
+        Phone.summary(mWorkReps, mSets, mRestTotal);
         if (Phone.save()) {
             Ui.requestUpdate();                                 // schermata SALVATO
             mTimer.start(method(:onExitTimer), 1200, false);    // poi System.exit()
@@ -248,11 +260,42 @@ class PushUpView extends Ui.View {
     /* ==================== Formattazione ==================== */
 
     function clock(from as Lang.Number) as Lang.String {
-        var seconds = Time.now().value() - from;
+        return duration(Time.now().value() - from);
+    }
+
+    function duration(seconds as Lang.Number) as Lang.String {
         if (seconds < 0) {
             seconds = 0;
         }
         return (seconds / 60).toString() + ":" + (seconds % 60).format("%02d");
+    }
+
+    /* ---- Recupero: ogni riposo si apre a fine ripetuta e si chiude quando
+       parte la ripetuta dopo (o quando salvi), così il tempo si somma. ---- */
+
+    function openRest() as Void {
+        mRestStart = Time.now().value();
+        mRestOpen = true;
+    }
+
+    function restElapsed() as Lang.Number {
+        if (!mRestOpen) {
+            return 0;
+        }
+        var seconds = Time.now().value() - mRestStart;
+        return (seconds < 0) ? 0 : seconds;
+    }
+
+    function restTotal() as Lang.Number {
+        return mRestTotal + restElapsed();
+    }
+
+    function closeRest() as Void {
+        if (!mRestOpen) {
+            return;
+        }
+        mRestTotal += restElapsed();
+        mRestOpen = false;
     }
 
     function breakdown() as Lang.String {
@@ -419,8 +462,10 @@ class PushUpView extends Ui.View {
         }
 
         drawNumber(dc, w, h, mReps, (mReps >= DAILY_GOAL) ? COLOR_VOLT : Graphics.COLOR_WHITE);
-        centerText(dc, w, h * 64 / 100, meta, COLOR_DIM);
-        centerText(dc, w, h * 71 / 100, breakdown(), COLOR_DIM);
+        centerText(dc, w, h * 62 / 100, meta, COLOR_DIM);
+        centerText(dc, w, h * 69 / 100, breakdown(), COLOR_DIM);
+        centerText(dc, w, h * 76 / 100,
+                   Ui.loadResource(Rez.Strings.RestLabel) + " " + duration(restTotal()), COLOR_DIM);
         footer(dc, w, h, Ui.loadResource(Rez.Strings.SummaryHint));
     }
 
