@@ -521,6 +521,13 @@ select{min-height:46px;padding:0 12px;border-radius:var(--r-sm);border:1px solid
 .sheet .btn.lg{width:100%}
 #confetti{position:fixed;inset:0;z-index:100;pointer-events:none;display:none}
 
+/* ============ Progressi + regolazione del conteggio ============ */
+.tune-field{display:grid;grid-template-columns:1fr 104px;gap:3px 10px;align-items:center;margin-bottom:13px}
+.tune-field label{font-size:13px;font-weight:600}
+.tune-field input{text-align:center;min-height:42px}
+.tune-field small{grid-column:1/-1;font-size:11.5px;line-height:1.45;color:var(--tx-3)}
+.chart .val{fill:var(--tx-2);font-size:9px}
+
 /* ============ Responsive ============ */
 @media (max-width:360px){
   #app{padding-left:12px;padding-right:12px}
@@ -594,7 +601,9 @@ const P={
   sparkle:'<path d="M12 3.4 13.7 9l5.6 1.7-5.6 1.7L12 18l-1.7-5.6L4.7 10.7 10.3 9z"/><path d="M18.6 16.4l.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7z"/>',
   info:'<circle cx="12" cy="12" r="8.4"/><path d="M12 10.6v5.6M12 7.6v.4"/>',
   arrowUp:'<path d="M12 19.2V5.4M6.6 10.8 12 5.4l5.4 5.4"/>',
-  arrowDown:'<path d="M12 4.8v13.8M6.6 13.2 12 18.6l5.4-5.4"/>'
+  arrowDown:'<path d="M12 4.8v13.8M6.6 13.2 12 18.6l5.4-5.4"/>',
+  trend:'<path d="M3.6 16.6 9 10.8l3.7 3.6 7.7-8"/><path d="M15.4 6.4h5v5"/>',
+  gear:'<path d="M19.4 13a7.8 7.8 0 0 0 0-2l1.9-1.4-2-3.4-2.2 1a7.4 7.4 0 0 0-1.7-1L15 3.7h-4l-.4 2.5a7.4 7.4 0 0 0-1.7 1l-2.2-1-2 3.4L6.6 11a7.8 7.8 0 0 0 0 2l-1.9 1.4 2 3.4 2.2-1a7.4 7.4 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.4 7.4 0 0 0 1.7-1l2.2 1 2-3.4z"/><circle cx="12" cy="12" r="2.6"/>'
 };
 const ic=(n,cls)=>`<svg class="ic${cls?' '+cls:''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]||''}</svg>`;
 
@@ -629,6 +638,57 @@ function loadAll(){
 let db=loadAll(), date=iso(new Date()), draft=clone(db[date]||empty()), tab='dash';
 function persist(){try{localStorage.setItem(KEY,JSON.stringify(db));return true}catch(e){toast('Spazio esaurito: esporta un backup!','info');return false}}
 const dirty=()=>JSON.stringify(draft)!==JSON.stringify(db[date]||empty());
+
+/* ==================== Sessioni (pagina Progressi) ==================== */
+/* Una sessione per giorno ed esercizio: si salva quando premi Salva e i dati
+   restano sul telefono. Le sessioni sono ricostruite dai giorni salvati, così
+   un giorno modificato o cancellato non lascia righe orfane e non si creano
+   doppioni salvando due volte lo stesso giorno. */
+const SESS_KEY='pushup-sessions-v1';
+function loadSess(){
+  try{
+    const raw=JSON.parse(localStorage.getItem(SESS_KEY));
+    const arr=Array.isArray(raw)?raw:(raw&&Array.isArray(raw.sessions)?raw.sessions:[]);
+    return arr.filter(s=>s&&/^\d{4}-\d{2}-\d{2}$/.test(String(s.date||''))
+        &&T.some(t=>t[0]===s.ex)&&(parseInt(s.reps)||0)>0)
+      .map(s=>({id:String(s.id||('s'+s.date+s.ex)),date:s.date,ex:s.ex,
+        reps:Math.max(0,parseInt(s.reps)||0),sets:Math.max(0,parseInt(s.sets)||0),est:!!s.est,
+        ts:Number(s.ts)>0?Number(s.ts):parse(s.date).getTime()+43200000}));
+  }catch(e){return[]}
+}
+let SESS=loadSess();
+function sessSave(){try{localStorage.setItem(SESS_KEY,JSON.stringify({sessions:SESS}))}catch(e){}}
+function syncSessions(stampDate){
+  const prev=SESS,out=[];
+  Object.keys(db).sort().forEach(d=>{
+    T.forEach(([k])=>{
+      const sets=(db[d]&&db[d][k])||[],reps=sum(sets);
+      if(reps<1)return;
+      const old=prev.find(s=>s.date===d&&s.ex===k);
+      const ts=d===stampDate?Date.now():(old?old.ts:parse(d).getTime()+43200000);
+      const est=!(d===stampDate)&&(old?!!old.est:true); // giorno vecchio senza ora salvata
+      out.push({id:(old&&old.id)||('s'+d.replace(/-/g,'')+k),date:d,ex:k,reps,sets:sets.length,ts,est});
+    });
+  });
+  SESS=out;sessSave();
+}
+function exStats(k){
+  const days=trainedDays().filter(d=>sum((db[d]||{})[k]||[])>0).sort();
+  const total=days.reduce((s,d)=>s+sum(db[d][k]),0);
+  const best=days.reduce((m,d)=>Math.max(m,...db[d][k]),0);
+  return {total,best,days:days.length,avg:days.length?total/days.length:0,last:days[days.length-1]||''};
+}
+/* Record in una serie: per ogni giorno allenato il massimo fino a quel momento,
+   così la linea arriva fino all'ultimo giorno invece di fermarsi al record. */
+function recordSeries(k){
+  const days=trainedDays().sort();let best=0;const pts=[];
+  days.forEach((d,i)=>{
+    const sets=(db[d]||{})[k]||[],b=sets.length?Math.max(...sets):0;
+    best=Math.max(best,b);
+    if(best>0)pts.push([i,best]);
+  });
+  return pts;
+}
 function toast(m,icon){const t=document.getElementById('toast');
   t.innerHTML=(icon===false?'':ic(icon||'check','ic-sm'))+'<span>'+esc(m)+'</span>';
   t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2400)}
@@ -788,7 +848,8 @@ function profile(){
     <section class="card kpi-row"><div class="kpi"><b>${fmtNum(total)}</b><small>Rep totali</small></div><div class="kpi"><b>${days}</b><small>Giorni</small></div><div class="kpi"><b>${p.best.tot}</b><small>Record giorno</small></div></section>
     ${readinessCard()}
     <h2 class="sec">Orologio e dati salute</h2><section class="card"><div class="row" style="align-items:flex-start">${ic('info','ic-sm')}<div><b style="font-size:13px">Nessun wearable collegato</b><p class="muted" style="font-size:12px;margin-top:5px">Questa versione web non può leggere direttamente sonno o Body Battery da Apple Watch, Garmin o altri orologi. Per ora inserisci il sonno nel check-in qui sopra; i valori restano su questo dispositivo.</p><p class="cam-note">Un collegamento automatico richiede un’app nativa o l’API ufficiale del produttore e il tuo consenso. Non mostriamo dati stimati come se provenissero dall’orologio.</p></div></div></section>
-    <h2 class="sec">Fotocamera</h2><section class="card"><p class="muted" style="font-size:12.5px">Il contatore sperimentale è nella Home. Funziona solo dopo aver autorizzato la camera e può sbagliare: rivedi sempre il conteggio prima di aggiungere la serie.</p><button class="btn ghost block" style="margin-top:10px" onclick="go('dash')">${ic('camera','ic-sm')} Apri contatore in Home</button></section></div>`;
+    <h2 class="sec">Fotocamera</h2><section class="card"><p class="muted" style="font-size:12.5px">Il contatore sperimentale è nella Home. Funziona solo dopo aver autorizzato la camera e può sbagliare: rivedi sempre il conteggio prima di aggiungere la serie.</p><button class="btn ghost block" style="margin-top:10px" onclick="go('dash')">${ic('camera','ic-sm')} Apri contatore in Home</button></section>
+    <h2 class="sec">Contatore della camera</h2>${camTuneCard()}</div>`;
   return h;
 }
 
@@ -839,7 +900,7 @@ const catOf=k=>T.find(t=>t[0]===k);
 const track=(pct,cls,col)=>`<div class="track${cls?' '+cls:''}"${col?` style="--c:${col}"`:''}><i class="${pct>=100?'done':''}" style="width:${Math.max(0,Math.min(100,pct))}%"></i></div>`;
 const kpiTiles=arr=>`<div class="card kpi-row">${arr.map(x=>`<div class="kpi"><b>${x[1]}</b><small>${x[0]}</small>${x[2]?`<span class="sub">${x[2]}</span>`:''}</div>`).join('')}</div>`;
 const emptyState=(title,sub)=>`<div class="empty"><span class="mark">${ic('arrow','ic-lg')}</span>${title}<br><span class="dim">${sub}</span></div>`;
-const TAB_NAMES={dash:'oggi',stats:'numeri',hist:'storico',goals:'obiettivi',rank:'community',profile:'profilo'};
+const TAB_NAMES={dash:'oggi',stats:'numeri',progress:'progressi',hist:'storico',goals:'obiettivi',rank:'community',profile:'profilo'};
 
 /* ==================== Chart SVG ==================== */
 function chart(items){
@@ -1082,7 +1143,37 @@ function cameraCommit(){if(CAM.count<1){toast('Nessuna ripetizione da aggiungere
 const CAM_SENS={alta:{start:.012,end:.006,stillMs:100},normale:{start:.02,end:.01,stillMs:130},bassa:{start:.035,end:.018,stillMs:170}};
 const CAM_SENS_KEYS=[['alta','Alta'],['normale','Normale'],['bassa','Bassa']];
 const CAM_TUNE={w:96,h:72,delta:18,minMs:180,maxMs:4000,cooldownMs:220,sampleMs:40,uiMs:120};
-const POSE_TUNE={down:110,up:150,minDownMs:80,minVis:.5,inferMs:50,graceMs:400,minSpanDeg:45,minSpanDrop:.3,cooldownMs:350,deepDeg:10,upDeepDeg:4};
+const POSE_TUNE={down:110,up:150,minDownMs:110,minVis:.5,inferMs:50,graceMs:400,minSpanDeg:45,minSpanDrop:.3,cooldownMs:350,deepDeg:10,upDeepDeg:4};
+/* Valori regolabili dal telefono ("Regola il conteggio"): si salvano in
+   localStorage e si applicano sopra i default sopra, all'avvio e a ogni salvataggio.
+   Il conteggio li legge da POSE_TUNE, quindi non cambia logica. */
+const TUNE_KEY='pushup-camera-tune-v1';
+const TUNE_DEF={minSpanDeg:45,cooldownMs:350,up:150,minDownMs:110};
+const TUNE_FIELDS=[
+  ['minSpanDeg','Ampiezza minima (gradi)',1,90,'Se conta rep in più, alza questo: il movimento deve essere ampio almeno così per contare una rep.'],
+  ['cooldownMs','Pausa tra due rep (ms)',100,1500,'Se conta rep in più, alza questo: tempo minimo tra una rep e la successiva.'],
+  ['up','Angolo di risalita (gradi)',100,180,'Se perde le rep veloci, abbassa questo: il gomito deve tornare sopra quest’angolo.'],
+  ['minDownMs','Tempo in basso (ms)',0,600,'Se perde le rep veloci, abbassa questo: tempo minimo con il gomito giù.']
+];
+function loadTune(){try{
+  const v=JSON.parse(localStorage.getItem(TUNE_KEY)||'{}'),o={};
+  TUNE_FIELDS.forEach(([k,l,min,max])=>{const n=parseInt(v[k]);if(Number.isFinite(n))o[k]=Math.min(max,Math.max(min,n))});
+  return o;
+}catch(e){return{}}}
+function applyTune(){Object.assign(POSE_TUNE,TUNE_DEF,loadTune())}
+function tuneSave(){
+  const o={};let bad='';
+  TUNE_FIELDS.forEach(([k,l,min,max])=>{
+    const el=document.getElementById('tune-'+k),n=el?parseInt(el.value):NaN;
+    if(!Number.isFinite(n)){bad=l;return}
+    o[k]=Math.min(max,Math.max(min,n));
+  });
+  if(bad){toast('Controlla il campo «'+bad+'»','info');return}
+  try{localStorage.setItem(TUNE_KEY,JSON.stringify(o))}catch(e){}
+  applyTune();render();toast('Valori del conteggio salvati');
+}
+function tuneReset(){try{localStorage.removeItem(TUNE_KEY)}catch(e){}applyTune();render();toast('Valori ripristinati')}
+applyTune();
 /* Secondo segnale, per la vista frontale: spalla sopra il polso in unità di larghezza
    delle spalle. In alto vale più di 1, a terra scende sotto 0,5. La soglia alta è
    relativa alla discesa (gap sopra), così l'isteresi resta anche regolando down.
@@ -1396,9 +1487,19 @@ function cameraFrame(){
   }catch(e){CAM.error='Analisi video non riuscita. Puoi inserire le rep manualmente.'}
   CAM.raf=requestAnimationFrame(cameraFrame);
 }
+let TUNE_OPEN=false;
+function camTuneToggle(){TUNE_OPEN=!TUNE_OPEN;render()}
+function camTuneCard(){
+  return `<div class="card flat" style="margin:12px 0 0;background:rgba(0,0,0,.22)">
+    <div class="card-head" style="margin-bottom:10px"><h3>${ic('gear','ic-sm')} Regola il conteggio</h3></div>
+    <p class="dim" style="font-size:12px;margin-bottom:12px">Valori usati dal contatore con la posa. Restano salvati su questo telefono.</p>
+    ${TUNE_FIELDS.map(([k,l,min,max,help])=>`<div class="tune-field"><label for="tune-${k}">${l}</label><input id="tune-${k}" type="number" inputmode="numeric" min="${min}" max="${max}" step="1" value="${POSE_TUNE[k]}"><small>${help}</small></div>`).join('')}
+    <button class="btn primary block" onclick="tuneSave()">${ic('check','ic-sm')} Salva valori</button>
+    <button class="btn ghost block" style="margin-top:8px" onclick="tuneReset()">${ic('reset','ic-sm')} Ripristina valori</button></div>`;
+}
 function cameraPanel(){
   if(!CAM.open)return `<section class="card tight"><div class="row sp"><div class="grow"><b style="font-size:13px">Conta le rep con la camera</b><div class="dim" style="font-size:11.5px">Beta · verifica sempre il conteggio</div></div><button class="btn ghost sm" onclick="cameraOpen()">${ic('camera','ic-sm')} Avvia</button></div></section>`;
-  return `<section class="card"><div class="card-head"><h3>${ic('camera','ic-sm')} Contatore camera · beta</h3><button class="iconbtn" onclick="cameraClose()" aria-label="Chiudi fotocamera">${ic('x','ic-sm')}</button></div>
+  return `<section class="card"><div class="card-head"><h3>${ic('camera','ic-sm')} Contatore camera · beta</h3><div class="row" style="gap:6px"><button class="iconbtn" onclick="camTuneToggle()" aria-label="Regola il conteggio" aria-expanded="${TUNE_OPEN}">${ic('gear','ic-sm')}</button><button class="iconbtn" onclick="cameraClose()" aria-label="Chiudi fotocamera">${ic('x','ic-sm')}</button></div></div>
     <div class="seg accent">${T.map(t=>`<button class="${CAM.type===t[0]?'on':''}" onclick="cameraSetType('${t[0]}')">${t[1]}</button>`).join('')}</div>
     <div class="seg" style="margin-top:6px" aria-label="Sensibilita' del rilevamento">${CAM_SENS_KEYS.map(([k,n])=>`<button class="${CAM.sensitivity===k?'on':''}" onclick="cameraSens('${k}')">${n}</button>`).join('')}</div>
     <div class="cam-video">${CAM.stream?'<video id="cam-video" autoplay muted playsinline></video><canvas id="cam-overlay" class="cam-overlay" aria-hidden="true"></canvas>':'<div style="height:180px;display:grid;place-items:center;color:var(--tx-3);font-size:13px;padding:20px;text-align:center">'+ic('camera','ic-lg')+'<br>Fotocamera non attiva</div>'}<div class="cam-readout"><span id="cam-status">${esc(CAM.error||'Avvio fotocamera…')}</span><span><b id="cam-count">${CAM.count}</b> rep</span></div></div>
@@ -1407,7 +1508,7 @@ function cameraPanel(){
     <div class="row sp" style="margin-top:9px"><span class="chip">${CAM.poseState==='ready'?'Posa attiva':CAM.poseState==='loading'?'Carico posa…':'Solo movimento'}</span>${CAM.poseState==='error'?`<button class="btn flat sm" onclick="poseLoad()">${ic('refresh','ic-xs')} Riprova modello</button>`:''}</div>
     <div class="cam-controls"><span class="muted" style="font-size:12px">Correggi il totale</span><span class="stepper"><button onclick="cameraAdjust(-1)" aria-label="Togli una ripetizione">${ic('minus','ic-sm')}</button><button onclick="cameraAdjust(1)" aria-label="Aggiungi una ripetizione">${ic('plus','ic-sm')}</button></span></div>
     <div class="cam-actions"><button class="btn primary" id="cam-commit" onclick="cameraCommit()" ${CAM.count<1?'disabled':''}>${ic('check','ic-sm')} Aggiungi serie</button><button class="btn ghost" onclick="cameraReset()">${ic('reset','ic-sm')} Azzera</button></div>
-    <p class="cam-note">Con la posa attiva conta l’angolo del gomito, quindi non devi fermarti tra una rep e l’altra. Il modello si scarica una volta dal CDN alla prima apertura e poi resta in cache; senza rete l’app usa il rilevamento di movimento e lì, se perde rep, alza la sensibilità ad Alta. Metti tutte e due le spalle, i gomiti e i polsi nell’inquadratura, sia di profilo sia con il telefono davanti: il conteggio parte solo quando il treno superiore è tutto visibile, altrimenti resta fermo e il giunto che manca resta cerchiato in rosso; le gambe possono restare fuori campo. In frontale l’angolo del gomito si appiattisce, quindi conta anche il secondo segnale (S/P nello stato): la spalla che scende verso il polso rispetto alla larghezza delle spalle, usato solo quando le spalle si vedono larghe; di profilo conta il solo angolo. Le linee sul video seguono spalle e braccia e quella verde è il braccio usato per contare. Video elaborato e mai caricato; controlla e correggi prima di salvare.</p></section>`;
+    <p class="cam-note">Con la posa attiva conta l’angolo del gomito, quindi non devi fermarti tra una rep e l’altra. Il modello si scarica una volta dal CDN alla prima apertura e poi resta in cache; senza rete l’app usa il rilevamento di movimento e lì, se perde rep, alza la sensibilità ad Alta. Metti tutte e due le spalle, i gomiti e i polsi nell’inquadratura, sia di profilo sia con il telefono davanti: il conteggio parte solo quando il treno superiore è tutto visibile, altrimenti resta fermo e il giunto che manca resta cerchiato in rosso; le gambe possono restare fuori campo. In frontale l’angolo del gomito si appiattisce, quindi conta anche il secondo segnale (S/P nello stato): la spalla che scende verso il polso rispetto alla larghezza delle spalle, usato solo quando le spalle si vedono larghe; di profilo conta il solo angolo. Le linee sul video seguono spalle e braccia e quella verde è il braccio usato per contare. Video elaborato e mai caricato; controlla e correggi prima di salvare.</p>${TUNE_OPEN?camTuneCard():''}</section>`;
 }
 
 function dash(){
@@ -1461,6 +1562,7 @@ function save(){
   if(dayTot(c)===0){delete db[date]}else{db[date]=c}
   draft=clone(c);
   if(!persist()){render();return}
+  syncSessions(date);
   render();
   maybeCelebrate();
   lbPublish(); // fire-and-forget: l'offline-first non aspetta il cloud
@@ -1593,7 +1695,7 @@ function stats(){
 
 /* ==================== Storico + backup ==================== */
 function delDay(d){if(!confirm('Eliminare l\u2019allenamento del '+fmtDate(d)+'?'))return;
-  delete db[d];persist();if(d===date)draft=empty();render()}
+  delete db[d];persist();syncSessions();if(d===date)draft=empty();render()}
 function editDay(d){setDate(d);go('dash')}
 function exportJSON(){
   const blob=new Blob([JSON.stringify({app:'pushup-tracker',version:2,exported:new Date().toISOString(),data:db},null,2)],{type:'application/json'});
@@ -1620,13 +1722,13 @@ function importJSON(inp){
       if(merge){let add=0;Object.keys(clean).forEach(d=>{if(!db[d]){db[d]=clean[d];add++}});
         toast(add?add+' giorni importati':'Nessun giorno nuovo');}
       else{db=clean;toast(n+' giorni importati');}
-      persist();draft=clone(db[date]||empty());render();
+      persist();syncSessions();draft=clone(db[date]||empty());render();
     }catch(e){toast('File non valido','info')}inp.value='';};
   r.readAsText(f);
 }
 function wipeAll(){if(!confirm('Cancellare TUTTI gli allenamenti?'))return;
   if(!confirm('Sicuro? Esporta prima un backup.'))return;
-  db={};draft=empty();persist();render();toast('Tutti i dati cancellati')}
+  db={};draft=empty();persist();syncSessions();render();toast('Tutti i dati cancellati')}
 function hist(){
   const ds=Object.keys(db).sort().reverse();
   let h='<div class="view"><h1>Il tuo <em>percorso.</em></h1>';
@@ -1662,6 +1764,70 @@ function hist(){
     <input type="file" id="imp" accept=".json,application/json" class="sr-only" aria-label="Importa un backup JSON" onchange="importJSON(this)">
     <button class="btn danger block" style="margin-top:8px" onclick="wipeAll()">${ic('trash','ic-sm')} Cancella tutti i dati</button></section>`;
   return h+'</div>';
+}
+
+/* ==================== Progressi ==================== */
+function dayBars(){
+  const W=340,H=120,pt=10,pb=18,ph=H-pt-pb,days=[];
+  for(let i=29;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);days.push(iso(d))}
+  const items=days.map(d=>({d,tot:dayTot(db[d]||empty())}));
+  const max=Math.max(1,...items.map(i=>i.tot)),bw=W/items.length,barW=bw*.62;
+  let bars='',labels='';
+  items.forEach((it,x)=>{
+    if(it.tot){const hh=it.tot/max*ph;
+      bars+=`<rect class="bar" x="${(x*bw+(bw-barW)/2).toFixed(1)}" y="${(pt+ph-hh).toFixed(1)}" width="${barW.toFixed(1)}" height="${hh.toFixed(1)}" rx="${Math.min(3,hh/2).toFixed(1)}" fill="url(#cgDay)"/>`}
+    if(x%5===0||x===items.length-1)labels+=`<text x="${(x*bw+bw/2).toFixed(1)}" y="${H}" text-anchor="middle">${parse(it.d).getDate()}</text>`;
+  });
+  const grid=[0,.5,1].map(f=>`<line class="gridline" x1="0" x2="${W}" y1="${(pt+ph*(1-f)).toFixed(1)}" y2="${(pt+ph*(1-f)).toFixed(1)}"/>`).join('');
+  return `<svg class="chart" viewBox="0 0 ${W} ${H+6}" role="img" aria-label="Rep totali degli ultimi 30 giorni"><defs><linearGradient id="cgDay" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c8f751"/><stop offset="1" stop-color="#a3e635" stop-opacity=".45"/></linearGradient></defs>${grid}${bars}${labels}</svg>`;
+}
+function recordChart(){
+  const W=340,H=132,pt=12,pb=20,ph=H-pt-pb,pl=8,pr=10,days=trainedDays().sort();
+  const series=T.map(t=>({t,pts:recordSeries(t[0])}));
+  const max=Math.max(1,...series.reduce((a,s)=>a.concat(s.pts.map(p=>p[1])),[]));
+  const n=Math.max(1,days.length-1);
+  const X=i=>days.length<2?(pl+(W-pl-pr)/2):pl+i/n*(W-pl-pr);
+  const Y=v=>pt+ph*(1-v/max);
+  const grid=[0,.5,1].map(f=>`<line class="gridline" x1="0" x2="${W}" y1="${(pt+ph*(1-f)).toFixed(1)}" y2="${(pt+ph*(1-f)).toFixed(1)}"/>`).join('');
+  const lines=series.map(s=>{
+    if(!s.pts.length)return '';
+    if(s.pts.length===1)return `<circle cx="${X(s.pts[0][0]).toFixed(1)}" cy="${Y(s.pts[0][1]).toFixed(1)}" r="3" fill="${s.t[3]}"/>`;
+    return `<polyline fill="none" stroke="${s.t[3]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${s.pts.map(p=>X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join(' ')}"/>`;
+  }).join('');
+  const labels=days.length
+    ?`<text x="${pl}" y="${H}" text-anchor="start">${fmtLong(days[0])}</text><text x="${W}" y="${H}" text-anchor="end">${fmtLong(days[days.length-1])}</text>`
+    :'';
+  return `<svg class="chart" viewBox="0 0 ${W} ${H+6}" role="img" aria-label="Andamento del record in una serie">${grid}${lines}${labels}<text class="val" x="${pl}" y="${pt-3}">${max} rep</text></svg>`;
+}
+function progress(){
+  const ses=SESS.slice().sort((a,b)=>b.ts-a.ts);
+  let h=`<div class="view"><h1>I tuoi <em>progressi.</em></h1>`;
+  if(!ses.length)return h+emptyState('Nessuna sessione ancora','Salva un allenamento dalla Home: i grafici e lo storico compaiono qui.')+'</div>';
+  const tot=sum(ses.map(s=>s.reps)),ultima=ses[0];
+  h+=`<section class="card hist-sum"><div class="stat"><b>${ses.length}</b><small>sessioni</small></div>
+    <div class="stat"><b>${fmtNum(tot)}</b><small>rep totali</small></div>
+    <div class="stat"><b>${fmtLong(ultima.date)}</b><small>ultima</small></div></section>`;
+  h+=`<h2 class="sec">Totale per giorno · ultimi 30</h2><section class="card">${dayBars()}
+    <p class="dim" style="font-size:11.5px;margin-top:10px">Rep di tutti gli esercizi in ogni giorno.</p></section>`;
+  h+=`<h2 class="sec">Andamento del record</h2><section class="card">${recordChart()}${legend()}
+    <p class="dim" style="font-size:11.5px;margin-top:10px">La serie più lunga fatta fino a quel giorno, per esercizio.</p></section>`;
+  h+=`<h2 class="sec">Per esercizio</h2>`;
+  T.forEach(([k,n,,col,mark])=>{
+    const s=exStats(k);
+    h+=`<section class="card"><div class="card-head"><h3>${ic(mark,'ic-sm')} ${n}</h3>${s.last?`<span class="chip">ultima ${fmtLong(s.last)}</span>`:'<span class="chip">mai fatto</span>'}</div>
+      <div class="hist-sum"><div class="stat"><b>${s.total}</b><small>rep totali</small></div>
+      <div class="stat"><b>${s.best}</b><small>record serie</small></div>
+      <div class="stat"><b>${s.avg.toFixed(0)}</b><small>media sessione</small></div></div></section>`;
+  });
+  h+=`<h2 class="sec">Storico sessioni</h2><section class="card">`;
+  ses.slice(0,60).forEach(s=>{
+    const t=T.find(x=>x[0]===s.ex)||T[0],d=new Date(s.ts);
+    h+=`<div class="day-row"><div class="day-num"><b>${d.getDate()}</b><small>${WD[d.getDay()]}</small></div>
+      <div class="day-main"><div class="day-top"><span class="meta">${fmtLong(s.date)}${s.est?'':' · '+pad(d.getHours())+':'+pad(d.getMinutes())}</span><span class="tot">${s.reps}</span></div>
+      <div class="day-chips"><span class="chip c-${t[0]}">${ic(t[4],'ic-xs')} ${t[1]}</span></div></div></div>`;
+  });
+  if(ses.length>60)h+=`<p class="dim" style="font-size:11.5px;margin-top:10px">Altre ${ses.length-60} sessioni più vecchie.</p>`;
+  return h+'</section></div>';
 }
 
 /* ==================== Calendario della streak ==================== */
@@ -1851,10 +2017,10 @@ function watchCard(){
 }
 
 /* ==================== Render ==================== */
-const NAV=[['dash','home','Home'],['stats','stats','Stats'],['hist','calendar','Storico'],['goals','target','Goals'],['rank','globe','Rank'],['profile','user','Profilo']];
+const NAV=[['dash','home','Home'],['stats','stats','Stats'],['progress','trend','Progressi'],['hist','calendar','Storico'],['goals','target','Goals'],['rank','globe','Rank'],['profile','user','Profilo']];
 function render(){
   applyAccent();
-  const view=tab==='dash'?dash():tab==='stats'?stats():tab==='hist'?hist():tab==='rank'?rank():tab==='profile'?profile():goals();
+  const view=tab==='dash'?dash():tab==='stats'?stats():tab==='progress'?progress():tab==='hist'?hist():tab==='rank'?rank():tab==='profile'?profile():goals();
   document.getElementById('app').innerHTML=topbar()+view;
   document.getElementById('nav').innerHTML=drawer();
   syncScrollLock();
@@ -1870,6 +2036,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('visibilitychange',()=>{ // tornando sulla pagina rilegge il watch
   if(!document.hidden&&tab==='dash'){WATCH={date:null,reps:null,error:false,loading:false};render()}
 });
+syncSessions(); // porta nei Progressi gli allenamenti già salvati (una volta sola, senza doppioni)
 render();
 setTimeout(maybeCelebrate,600); // celebra anche obiettivi già completati (es. dopo un'import)
 </script>
