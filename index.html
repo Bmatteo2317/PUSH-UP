@@ -161,7 +161,7 @@ input[type=date]::-webkit-calendar-picker-indicator{opacity:.5;filter:invert(.9)
   border:1px solid rgba(200,247,81,.3);color:var(--volt)}
 .brand b{display:block;font-family:var(--fd);font-size:14.5px;font-weight:700;letter-spacing:.02em;line-height:1.1}
 .brand small{display:block;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--tx-3)}
-.streak-chip{display:flex;align-items:center;gap:7px;padding:0 13px 0 10px;height:38px;border-radius:99px;
+.streak-chip{display:flex;align-items:center;gap:7px;padding:0 13px 0 10px;height:38px;border-radius:99px;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;
   background:linear-gradient(180deg,rgba(255,122,69,.17),rgba(255,122,69,.05));
   border:1px solid rgba(255,122,69,.32);color:var(--fire);font-weight:700}
 .streak-chip b{font-family:var(--fd);font-size:16px;font-variant-numeric:tabular-nums;color:#ffd0b8}
@@ -367,7 +367,11 @@ input[type=date]::-webkit-calendar-picker-indicator{opacity:.5;filter:invert(.9)
 .streak-hero{display:flex;align-items:center;gap:16px;background:linear-gradient(120deg,rgba(255,122,69,.14),var(--surface))}
 .flame-ring{position:relative;width:86px;height:86px;flex:none;display:grid;place-items:center;border-radius:50%;
   background:radial-gradient(circle at 50% 60%,rgba(255,122,69,.28),rgba(255,122,69,.04) 70%);
-  border:1px solid rgba(255,122,69,.3);color:var(--fire)}
+  border:1px solid rgba(255,122,69,.3);color:var(--fire);padding:0;font:inherit;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;transition:transform .12s ease,box-shadow .12s ease}
+.flame-ring:active{transform:scale(.96)}
+.flame-ring[aria-expanded=true]{box-shadow:0 0 0 1.5px rgba(255,122,69,.45)}
+.cal-hint{font-size:11.5px;color:var(--tx-3);margin-top:6px}
 .flame-ring b{position:absolute;bottom:8px;font-family:var(--fd);font-size:20px;font-weight:700;color:#ffd0b8;
   font-variant-numeric:tabular-nums;text-shadow:0 2px 6px rgba(0,0,0,.6)}
 .streak-hero h3{font-family:var(--fd);font-size:22px;font-weight:700;letter-spacing:-.03em}
@@ -962,7 +966,7 @@ function topbar(){
     <div class="brand"><span class="mark">${ic('arrow')}</span>
       <div><b>Push-Up Tracker</b><small>${TAB_NAMES[tab]||'oggi'}</small></div></div>
     <div class="row" style="gap:8px;flex:none">
-      <div class="streak-chip ${st?'':'off'}" title="Giorni consecutivi">${ic('flame','ic-sm')}<b>${st}</b><small>gg</small></div>
+      <button class="streak-chip ${st?'':'off'}" onclick="calOpen()" title="Giorni consecutivi · apri il calendario" aria-label="Streak di ${st} giorni: apri il calendario">${ic('flame','ic-sm')}<b>${st}</b><small>gg</small></button>
       <button class="iconbtn round profile-btn ${tab==='profile'?'on':''}" onclick="go('profile')" aria-label="Personalizza profilo" aria-current="${tab==='profile'?'page':'false'}">${ic('user','ic-sm')}</button>
     </div>
   </div></header>`;
@@ -1737,7 +1741,7 @@ function hist(){
   h+=`<section class="card hist-sum"><div class="stat"><b>${ds.length}</b><small>sessioni</small></div>
     <div class="stat"><b>${fmtNum(tot)}</b><small>rep totali</small></div>
     <div class="stat"><b>${(tot/ds.length).toFixed(0)}</b><small>media</small></div></section>`;
-  h+=streakCalendar();
+  if(CAL_OPEN)h+=streakCalendar();
   let mon='',monthTot=0,monthDays=0;
   const closeMonth=()=>{if(mon)h+=`<div class="month-label"><span></span><span>${monthDays} gg · ${monthTot} rep</span></div></section>`};
   ds.forEach(d=>{
@@ -1832,6 +1836,9 @@ function progress(){
 
 /* ==================== Calendario della streak ==================== */
 let CAL=iso(new Date()).slice(0,8)+'01'; // primo del mese mostrato
+let CAL_OPEN=false; // il calendario si vede solo dopo un tocco sulla fiamma
+function calToggle(){CAL_OPEN=!CAL_OPEN;render()}
+function calOpen(){CAL_OPEN=true;go('goals')}
 function calShift(n){const d=parse(CAL);d.setMonth(d.getMonth()+n,1);CAL=iso(d);render()}
 function streakCalendar(){
   const d=parse(CAL),y=d.getFullYear(),m=d.getMonth(),today=iso(new Date()),st=streakDays();
@@ -1858,11 +1865,12 @@ function goals(){
   const un=unlockedIds(),st=calcStreak(),tot=grandTotal(),days=trainedDays().length;
   const next=ACH.filter(a=>a.prog()<a.target).sort((a,b)=>(b.prog()/b.target)-(a.prog()/a.target))[0];
   let h=`<div class="view"><h1>Diventa <em>leggenda.</em></h1>
-  <section class="card streak-hero"><div class="flame-ring">${ic('flame','ic-xl')}<b>${st}</b></div>
+  <section class="card streak-hero"><button class="flame-ring" onclick="calToggle()" aria-expanded="${CAL_OPEN}" aria-label="${CAL_OPEN?'Chiudi':'Apri'} il calendario della streak" title="${CAL_OPEN?'Chiudi':'Apri'} il calendario">${ic('flame','ic-xl')}<b>${st}</b></button>
     <div class="grow"><span class="eyebrow">Streak attuale</span>
       <h3>${st?st+(st===1?' giorno':' giorni')+' di fila':'Nessuna streak'}</h3>
-      <p>${st===0?'Allenati oggi per accendere la fiamma.':st<7?'Non spegnerla: '+(7-st)+' giorni al traguardo settimanale.':'Serie leggendaria, continua così.'}</p></div></section>
-  ${streakCalendar()}
+      <p>${st===0?'Allenati oggi per accendere la fiamma.':st<7?'Non spegnerla: '+(7-st)+' giorni al traguardo settimanale.':'Serie leggendaria, continua così.'}</p>
+      <p class="cal-hint">Tocca la fiamma per ${CAL_OPEN?'chiudere':'vedere'} il calendario.</p></div></section>
+  ${CAL_OPEN?streakCalendar():''}
   <section class="card"><div class="row sp"><span class="eyebrow">Obiettivi sbloccati</span><b class="num" style="font-size:17px">${un.length}/${ACH.length}</b></div>
     <div style="margin-top:11px">${track(un.length/ACH.length*100)}</div>
     <div class="row sp" style="margin-top:10px"><span class="dim" style="font-size:12px">${fmtNum(tot)} flessioni totali</span><span class="dim" style="font-size:12px">${days} giorni allenati</span></div>
