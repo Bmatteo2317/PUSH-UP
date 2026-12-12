@@ -41,6 +41,9 @@ class PushUpView extends Ui.View {
     hidden var mRestStart as Lang.Number = 0; // secondi di inizio del recupero in corso
     hidden var mRestTotal as Lang.Number = 0; // recupero già accumulato in questo allenamento
     hidden var mRestOpen as Lang.Boolean = false; // c'è un recupero che sta scorrendo
+    hidden var mSetStart as Lang.Number = 0;  // inizio della ripetuta in corso
+    // Serie dell'allenamento per il FIT del sito: triple (ripetute, durata, recupero).
+    hidden var mLog as Lang.Array<Lang.Number> = [];
     hidden var mStartAt as Lang.Number = 0;   // secondi di inizio allenamento
     hidden var mClosed as Lang.Boolean = false; // resoconto confermato: si chiude
     hidden var mTimer as Timer.Timer;
@@ -160,15 +163,18 @@ class PushUpView extends Ui.View {
         mWorkReps = 0;
         mRestTotal = 0;
         mRestOpen = false;
+        mLog = [];
         Phone.begin();
         startWork();
     }
 
     function startWork() as Void {
         closeRest();   // il recupero appena finito entra nel totale
+        sendDetails(); // e aggiorna le serie sul sito
         mMode = MODE_WORK;
         mSet = 0;
         mStep = 1;   // +5: -5 serve solo a correggere
+        mSetStart = Time.now().value();
         mTimer.stop();
         buzz(50, 40);
         Ui.requestUpdate();
@@ -189,6 +195,13 @@ class PushUpView extends Ui.View {
             return;
         }
         Phone.lap();   // un giro per fase, come le ripetute Garmin
+        var work = Time.now().value() - mSetStart;
+        if (work < 1) {
+            work = 1;
+        }
+        mLog.add(mSet);   // ripetute
+        mLog.add(work);   // durata della serie
+        mLog.add(0);      // recupero: si riempie quando il riposo si chiude
         mMode = MODE_TYPE;
         mKind = 0;
         openRest();
@@ -222,6 +235,7 @@ class PushUpView extends Ui.View {
         Web.rep(mReps);
         // Riepilogo dell'allenamento dentro il FIT: flessioni, serie, recupero.
         Phone.summary(mWorkReps, mSets, restTotal());
+        sendDetails();   // serie al sito per il FIT con gli esercizi
     }
 
     // Chiamata solo quando non resta niente da classificare: niente assegnazioni
@@ -235,6 +249,7 @@ class PushUpView extends Ui.View {
         Web.rep(mReps);
         closeRest();   // anche l'ultimo recupero, se era in corso, entra nel totale
         Phone.summary(mWorkReps, mSets, mRestTotal);
+        sendDetails();   // ultimo stato delle serie al sito (per il FIT)
         if (Phone.save()) {
             Ui.requestUpdate();                                 // schermata SALVATO
             mTimer.start(method(:onExitTimer), 1200, false);    // poi System.exit()
@@ -294,8 +309,36 @@ class PushUpView extends Ui.View {
         if (!mRestOpen) {
             return;
         }
-        mRestTotal += restElapsed();
+        var seconds = restElapsed();
+        mRestTotal += seconds;
         mRestOpen = false;
+        // Il recupero appena chiuso è quello della serie già registrata in coda.
+        if (mLog.size() >= 3) {
+            var last = mLog.size() - 1;
+            mLog[last] = mLog[last] + seconds;
+        }
+    }
+
+    // "ripetute:durata:recupero,..." per POST /api/workout.
+    function setsPayload() as Lang.String {
+        var out = "";
+        var i = 0;
+        while (i + 2 < mLog.size()) {
+            if (i > 0) {
+                out += ",";
+            }
+            out += mLog[i].toString() + ":" + mLog[i + 1].toString() + ":" + mLog[i + 2].toString();
+            i += 3;
+        }
+        return out;
+    }
+
+    function sendDetails() as Void {
+        var payload = setsPayload();
+        if (payload.length() == 0) {
+            return;   // nessuna serie: niente da mandare
+        }
+        Web.workout(Store.todayKey(), payload, mWorkReps, mRestTotal, mStartAt);
     }
 
     function breakdown() as Lang.String {

@@ -21,6 +21,7 @@ col tasto in basso, tipo scelto a fine ripetuta.
 | Reset automatico | a mezzanotte i contatori del giorno prima vengono azzerati |
 | Telefono (Garmin Connect) | l'allenamento finisce in una sessione FIT di tipo *forza*, un giro per ogni cambio di fase, con flessioni, serie e recupero come dati di riepilogo dell'attività |
 | Sito Push-Up Tracker | a ogni ripetuta confermata si aggiorna il totale del giorno su `/api/watch` (se configurato) |
+| FIT con gli esercizi | l'app manda anche le serie (`/api/workout`); dal sito scarichi un `.fit` con i messaggi `set` (Push-up) da importare a mano in Garmin Connect / Strava |
 
 ## Input: cosa arriva davvero dal Venu 4
 
@@ -101,7 +102,44 @@ totale del giorno viene comunque rimandato alla riapertura successiva.
 Verifica: nella **Home del sito** la card *Dal watch · Garmin* mostra le flessioni arrivate dal
 watch per il giorno visualizzato, con un pulsante per rileggerle. In alternativa apri
 `https://TUO-APP.vercel.app/api/watch?date=2026-11-30`, che risponde
-`{ "date": "2026-11-30", "reps": 42 }`.
+`{ "date": "2026-11-30", "reps": 42, "sets": 3, "rest": 125 }`.
+
+### Terzo canale: serie → FIT con gli esercizi (import manuale)
+
+La scheda forza di Garmin Connect e la *muscle map* di Strava nascono solo dai messaggi
+FIT `set` (categoria esercizio, ripetute, durata), che Connect IQ non sa scrivere. Il sito
+però sa costruirli: il watch manda le serie, il sito genera il FIT, tu lo importi.
+
+1. L'app manda a `POST /api/workout` lo stato completo dell'allenamento a ogni serie
+   confermata, quando un recupero si chiude e all'uscita:
+   `{"date":"2026-12-12","start":1765539000,"reps":30,"rest":105,"sets":"12:25:45,10:30:60"}`
+   (`sets` = `ripetute:durata serie:recupero`, secondi). Ogni invio sostituisce il
+   precedente: è un upsert per giorno, nessun doppio conteggio.
+2. Il sito li salva in `watch_workouts` (esegui di nuovo `schema.sql` in Neon).
+3. Dal telefono apri la Home del sito, card **Dal watch · Garmin**, e tocca
+   **Scarica FIT · N serie** (oppure apri `/api/watch-fit?date=2026-12-12`). Ottieni
+   `flessioni-2026-12-12.fit`.
+4. Importalo: Garmin Connect → icona cloud in alto a destra → **Importa dati** → scegli il
+   file. Su Strava: [strava.com/upload](https://www.strava.com/upload/select) → scegli il file.
+   Ora l'attività ha una serie `Push-up` per ogni serie vera, con ripetute, durata e
+   recuperi, quindi Garmin Connect mostra esercizi/serie e Strava la muscle map.
+
+Cosa resta automatico e cosa no:
+
+- **automatico**: l'attività FIT registrata dal watch (durata, frequenza cardiaca, campi
+  Flessioni/Serie/Recupero); il totale del giorno sul sito; il file `.fit` con gli esercizi,
+  generato dal sito appena le serie arrivano;
+- **manuale**: l'import del `.fit` in Garmin Connect o su Strava. Un'attività importata è
+  una **seconda attività**: quella registrata dal watch resta com'è, quindi nello stesso
+  giorno ne vedi due (una senza esercizi, una con). Se non vuoi il doppio, importa il
+  `.fit` e cancella l'attività del watch, oppure tieni solo quella del watch;
+- il `.fit` generato dal sito non ha GPS e non ha frequenza cardiaca (il watch non la manda
+  al sito): ha serie, ripetute, durate e recuperi, ed è quello che serve per esercizi e
+  muscle map. L'ora dell'attività è quella di inizio allenamento sul watch;
+- nessun dato viene riscritto su Garmin Connect al posto tuo: l'import è sempre manuale.
+
+Se `watch_workouts` non esiste ancora, `/api/workout` risponde con l'errore e il suggerimento
+di eseguire `schema.sql`; `/api/watch` continua a funzionare.
 
 Limiti di questa integrazione:
 
@@ -117,9 +155,9 @@ Limiti della sessione FIT:
   `set` (categoria esercizio, ripetute, peso, durata), che Connect IQ non sa scrivere:
   `ActivityRecording` sa aggiungere giri e campi, non serie. Per questo l'attività resta di
   tipo forza ma senza esercizi dentro;
-- la *muscle map* di Strava nasce dagli esercizi registrati nell'attività: puoi aggiungerli a
-  mano dal *workout log* dell'attività su Strava (`Push-up`, serie e ripetute) e la mappa
-  viene generata; in automatico dal watch no;
+- la *muscle map* di Strava nasce dagli esercizi registrati nell'attività: in automatico dal
+  watch non arriva, ma il `.fit` generato dal sito li contiene (vedi *Terzo canale*) e va
+  importato a mano; in alternativa puoi aggiungerli dal *workout log* dell'attività su Strava;
 - se il watch si spegne prima di uscire dall'app, la sessione non viene salvata;
 - il totale giornaliero resta comunque sul watch (`Application.Storage`), indipendente dal FIT.
 
@@ -202,7 +240,7 @@ source/PushUpApp.mc     entry point, salva la sessione FIT all'uscita
 source/PushUpView.mc    tre schermate (oggi / serie / tipo), passi, vibrazioni, disegno
 source/PushUpDelegate.mc input: onKey (tasto) e onTap (dito) separati, swipe su/giù
 source/Phone.mc         sessione FIT verso Garmin Connect (un giro per fase, campi Flessioni/Serie/Recupero)
-source/Web.mc           invio del totale di oggi al sito (/api/watch), asincrono con retry
+source/Web.mc           invio del totale di oggi (/api/watch) e delle serie (/api/workout)
 source/Store.mc         contatori di oggi per tipo in Application.Storage
 resources/              stringhe ita/eng e icona di lancio
 ```

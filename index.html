@@ -2014,25 +2014,29 @@ const segBtn=m=>`<button class="${LB.by===m[0]?'on':''}" onclick="lbBy('${m[0]}'
 /* ==================== Watch (Garmin) ==================== */
 // Il watch manda il totale del giorno a /api/watch: qui lo si rilegge, solo in lettura,
 // per vedere se l'invio funziona davvero. Non tocca i dati locali.
-let WATCH={date:null,reps:null,error:false,loading:false};
+// Le serie arrivano da /api/workout: servono a /api/watch-fit, che costruisce
+// il FIT con i messaggi set (esercizio Push-up) da importare in Garmin Connect.
+let WATCH={date:null,reps:null,sets:0,error:false,loading:false};
 function watchLoad(){
   const d=date;
   if(WATCH.loading||WATCH.date===d)return;
-  WATCH={date:d,reps:null,error:false,loading:true};
+  WATCH={date:d,reps:null,sets:0,error:false,loading:true};
   fetch('/api/watch?date='+encodeURIComponent(d),{cache:'no-store'})
-    .then(r=>r.json().then(j=>({ok:r.ok,reps:j&&j.reps})))
-    .then(x=>{WATCH=(x.ok&&typeof x.reps==='number')?{date:d,reps:x.reps,error:false,loading:false}:{date:d,reps:null,error:true,loading:false};
+    .then(r=>r.json().then(j=>({ok:r.ok,reps:j&&j.reps,sets:j&&j.sets})))
+    .then(x=>{WATCH=(x.ok&&typeof x.reps==='number')?{date:d,reps:x.reps,sets:typeof x.sets==='number'?x.sets:0,error:false,loading:false}:{date:d,reps:null,sets:0,error:true,loading:false};
       if(tab==='dash')render()})
-    .catch(()=>{WATCH={date:d,reps:null,error:true,loading:false};if(tab==='dash')render()});
+    .catch(()=>{WATCH={date:d,reps:null,sets:0,error:true,loading:false};if(tab==='dash')render()});
 }
-function watchRefresh(){WATCH={date:null,reps:null,error:false,loading:false};render()}
+function watchRefresh(){WATCH={date:null,reps:null,sets:0,error:false,loading:false};render()}
 function watchCard(){
   const w=WATCH,d=date;
   let body;
   if(w.date!==d||w.loading)body='<span class="dim">Controllo l’invio dal watch…</span>';
   else if(w.error)body='<span class="dim">Sito non raggiungibile: invio dal watch non verificabile ora.</span>';
   else body=`<b class="num" style="font-size:18px">${w.reps}</b> <span class="dim" style="font-size:12.5px">flessioni arrivate dal watch</span>`;
-  return `<section class="card tight"><div class="row sp"><div class="grow"><span class="eyebrow">Dal watch · Garmin</span><div style="margin-top:4px">${body}</div></div><button class="iconbtn" onclick="watchRefresh()" aria-label="Rileggi i dati dal watch">${ic('refresh','ic-sm')}</button></div></section>`;
+  const fit=(w.date===d&&w.sets>0)
+    ? `<a class="btn ghost block" style="margin-top:10px" href="/api/watch-fit?date=${encodeURIComponent(d)}" download>Scarica FIT · ${w.sets} serie</a>` : '';
+  return `<section class="card tight"><div class="row sp"><div class="grow"><span class="eyebrow">Dal watch · Garmin</span><div style="margin-top:4px">${body}</div></div><button class="iconbtn" onclick="watchRefresh()" aria-label="Rileggi i dati dal watch">${ic('refresh','ic-sm')}</button></div>${fit}</section>`;
 }
 
 /* ==================== Render ==================== */

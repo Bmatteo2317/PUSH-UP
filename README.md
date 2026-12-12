@@ -91,8 +91,10 @@ L'interfaccia è un unico file, senza framework e senza richieste esterne a runt
 - `POST /api/workouts` body `{date:"YYYY-MM-DD", entry:{wide:[],close:[],diamond:[]}}` → upsert (totale 0 = cancella)
 - `DELETE /api/workouts?date=YYYY-MM-DD` → cancella giornata
 - `POST /api/watch` body `{date:"YYYY-MM-DD", reps:N}` → upsert del **totale del giorno** dal watch (idempotente, non tocca `workouts`)
-- `GET /api/watch?date=YYYY-MM-DD` → `{date, reps}` (per verificare che il watch stia inviando)
-- Home → card **Dal watch · Garmin**: legge `GET /api/watch` e mostra le flessioni arrivate dal watch per il giorno visualizzato (sola lettura, con pulsante di aggiornamento)
+- `GET /api/watch?date=YYYY-MM-DD` → `{date, reps, sets, rest}` (per verificare che il watch stia inviando)
+- `POST /api/workout` body `{date, start, reps, rest, sets:"12:25:45,..."}` → upsert delle **serie** dal watch (`ripetute:durata:recupero`, secondi) in `watch_workouts`
+- `GET /api/watch-fit?date=YYYY-MM-DD` → file **FIT** dell'allenamento con i messaggi `set` (esercizio Push-up) da importare in Garmin Connect o Strava
+- Home → card **Dal watch · Garmin**: legge `GET /api/watch` e mostra le flessioni arrivate dal watch per il giorno visualizzato, con il pulsante **Scarica FIT** quando ci sono serie (sola lettura, con pulsante di aggiornamento)
 - `GET /api/health` → diagnostica `{ ok, databaseUrlConfigured, tableExists, count, error }`
 
 Il frontend mostra **"Connesso a Neon ☁️"** oppure **"Offline — uso dati locali"** se `DATABASE_URL` manca o il DB non risponde.

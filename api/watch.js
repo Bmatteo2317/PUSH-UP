@@ -48,7 +48,23 @@ module.exports = async function handler(req, res) {
 
     if (req.method === 'GET') {
       const rows = await sql`SELECT reps FROM watch_reps WHERE day = ${date}`;
-      return json(res, 200, { date, reps: rows.length ? rows[0].reps : 0 });
+      // Le serie (per il FIT scaricabile) arrivano da /api/workout: se la
+      // tabella non c'è ancora la lettura del totale resta valida lo stesso.
+      let workout = { sets: 0, rest: 0 };
+      try {
+        const w = await sql`
+          SELECT rest, jsonb_array_length(sets) AS n FROM watch_workouts WHERE day = ${date}
+        `;
+        if (w.length) workout = { sets: w[0].n, rest: w[0].rest };
+      } catch (e) {
+        // tabella watch_workouts non ancora creata
+      }
+      return json(res, 200, {
+        date,
+        reps: rows.length ? rows[0].reps : 0,
+        sets: workout.sets,
+        rest: workout.rest,
+      });
     }
 
     const reps = body.reps;

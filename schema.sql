@@ -37,6 +37,18 @@ CREATE TABLE IF NOT EXISTS watch_reps (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Serie arrivate dal watch (endpoint /api/workout), usate per generare il FIT
+-- con i messaggi `set` scaricabile da /api/watch-fit?date=YYYY-MM-DD.
+-- sets: [{ "reps": 12, "work": 25, "rest": 45 }, ...] con i secondi.
+CREATE TABLE IF NOT EXISTS watch_workouts (
+  day        DATE PRIMARY KEY,
+  reps       INT NOT NULL DEFAULT 0,
+  rest       INT NOT NULL DEFAULT 0,
+  start_ts   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  sets       JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- ============================================================
 -- Classifica community (v2: dati personali restano in localStorage,
 -- qui solo aggregati ANONIMI pubblicati su opt-in: PB, totali, streak)
