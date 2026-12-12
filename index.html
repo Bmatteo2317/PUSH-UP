@@ -367,10 +367,9 @@ input[type=date]::-webkit-calendar-picker-indicator{opacity:.5;filter:invert(.9)
 .streak-hero{display:flex;align-items:center;gap:16px;background:linear-gradient(120deg,rgba(255,122,69,.14),var(--surface))}
 .flame-ring{position:relative;width:86px;height:86px;flex:none;display:grid;place-items:center;border-radius:50%;
   background:radial-gradient(circle at 50% 60%,rgba(255,122,69,.28),rgba(255,122,69,.04) 70%);
-  border:1px solid rgba(255,122,69,.3);color:var(--fire);padding:0;font:inherit;cursor:pointer;
-  -webkit-tap-highlight-color:transparent;transition:transform .12s ease,box-shadow .12s ease}
-.flame-ring:active{transform:scale(.96)}
-.flame-ring[aria-expanded=true]{box-shadow:0 0 0 1.5px rgba(255,122,69,.45)}
+  border:1px solid rgba(255,122,69,.3);color:var(--fire)}
+button.flame-ring{padding:0;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .12s ease}
+button.flame-ring:active{transform:scale(.96)}
 .cal-hint{font-size:11.5px;color:var(--tx-3);margin-top:6px}
 .flame-ring b{position:absolute;bottom:8px;font-family:var(--fd);font-size:20px;font-weight:700;color:#ffd0b8;
   font-variant-numeric:tabular-nums;text-shadow:0 2px 6px rgba(0,0,0,.6)}
@@ -904,7 +903,7 @@ const catOf=k=>T.find(t=>t[0]===k);
 const track=(pct,cls,col)=>`<div class="track${cls?' '+cls:''}"${col?` style="--c:${col}"`:''}><i class="${pct>=100?'done':''}" style="width:${Math.max(0,Math.min(100,pct))}%"></i></div>`;
 const kpiTiles=arr=>`<div class="card kpi-row">${arr.map(x=>`<div class="kpi"><b>${x[1]}</b><small>${x[0]}</small>${x[2]?`<span class="sub">${x[2]}</span>`:''}</div>`).join('')}</div>`;
 const emptyState=(title,sub)=>`<div class="empty"><span class="mark">${ic('arrow','ic-lg')}</span>${title}<br><span class="dim">${sub}</span></div>`;
-const TAB_NAMES={dash:'oggi',stats:'numeri',progress:'progressi',hist:'storico',goals:'obiettivi',rank:'community',profile:'profilo'};
+const TAB_NAMES={dash:'oggi',stats:'numeri',progress:'progressi',hist:'storico',goals:'obiettivi',rank:'community',profile:'profilo',cal:'streak'};
 
 /* ==================== Chart SVG ==================== */
 function chart(items){
@@ -1741,7 +1740,6 @@ function hist(){
   h+=`<section class="card hist-sum"><div class="stat"><b>${ds.length}</b><small>sessioni</small></div>
     <div class="stat"><b>${fmtNum(tot)}</b><small>rep totali</small></div>
     <div class="stat"><b>${(tot/ds.length).toFixed(0)}</b><small>media</small></div></section>`;
-  if(CAL_OPEN)h+=streakCalendar();
   let mon='',monthTot=0,monthDays=0;
   const closeMonth=()=>{if(mon)h+=`<div class="month-label"><span></span><span>${monthDays} gg · ${monthTot} rep</span></div></section>`};
   ds.forEach(d=>{
@@ -1836,9 +1834,8 @@ function progress(){
 
 /* ==================== Calendario della streak ==================== */
 let CAL=iso(new Date()).slice(0,8)+'01'; // primo del mese mostrato
-let CAL_OPEN=false; // il calendario si vede solo dopo un tocco sulla fiamma
-function calToggle(){CAL_OPEN=!CAL_OPEN;render()}
-function calOpen(){CAL_OPEN=true;go('goals')}
+// Il calendario ha una pagina sua: si apre solo dalla fiamma, non è nel menu.
+function calOpen(){go('cal')}
 function calShift(n){const d=parse(CAL);d.setMonth(d.getMonth()+n,1);CAL=iso(d);render()}
 function streakCalendar(){
   const d=parse(CAL),y=d.getFullYear(),m=d.getMonth(),today=iso(new Date()),st=streakDays();
@@ -1860,17 +1857,31 @@ function streakCalendar(){
       <span><i style="background:rgba(200,247,81,.3);border:1px solid rgba(200,247,81,.45)"></i>allenato</span></div></section>`;
 }
 
+/* ==================== Pagina della streak (si apre solo dalla fiamma) ==================== */
+function streakPage(){
+  const st=calcStreak(),days=trainedDays().length;
+  return `<div class="view">
+    <button class="btn ghost" onclick="go('goals')" style="margin-bottom:14px">${ic('chevL','ic-xs')} Goals</button>
+    <h1>Il tuo <em>calendario.</em></h1>
+    <section class="card streak-hero"><div class="flame-ring">${ic('flame','ic-xl')}<b>${st}</b></div>
+      <div class="grow"><span class="eyebrow">Streak attuale</span>
+        <h3>${st?st+(st===1?' giorno':' giorni')+' di fila':'Nessuna streak'}</h3>
+        <p>${st===0?'Allenati oggi per accendere la fiamma.':st<7?'Non spegnerla: '+(7-st)+' giorni al traguardo settimanale.':'Serie leggendaria, continua così.'}</p>
+        <p class="cal-hint">${days} ${days===1?'giorno allenato':'giorni allenati'} in tutto.</p></div></section>
+    ${streakCalendar()}
+  </div>`;
+}
+
 /* ==================== Obiettivi ==================== */
 function goals(){
   const un=unlockedIds(),st=calcStreak(),tot=grandTotal(),days=trainedDays().length;
   const next=ACH.filter(a=>a.prog()<a.target).sort((a,b)=>(b.prog()/b.target)-(a.prog()/a.target))[0];
   let h=`<div class="view"><h1>Diventa <em>leggenda.</em></h1>
-  <section class="card streak-hero"><button class="flame-ring" onclick="calToggle()" aria-expanded="${CAL_OPEN}" aria-label="${CAL_OPEN?'Chiudi':'Apri'} il calendario della streak" title="${CAL_OPEN?'Chiudi':'Apri'} il calendario">${ic('flame','ic-xl')}<b>${st}</b></button>
+  <section class="card streak-hero"><button class="flame-ring" onclick="calOpen()" aria-label="Apri il calendario della streak" title="Apri il calendario">${ic('flame','ic-xl')}<b>${st}</b></button>
     <div class="grow"><span class="eyebrow">Streak attuale</span>
       <h3>${st?st+(st===1?' giorno':' giorni')+' di fila':'Nessuna streak'}</h3>
       <p>${st===0?'Allenati oggi per accendere la fiamma.':st<7?'Non spegnerla: '+(7-st)+' giorni al traguardo settimanale.':'Serie leggendaria, continua così.'}</p>
-      <p class="cal-hint">Tocca la fiamma per ${CAL_OPEN?'chiudere':'vedere'} il calendario.</p></div></section>
-  ${CAL_OPEN?streakCalendar():''}
+      <p class="cal-hint">Tocca la fiamma per aprire il calendario.</p></div></section>
   <section class="card"><div class="row sp"><span class="eyebrow">Obiettivi sbloccati</span><b class="num" style="font-size:17px">${un.length}/${ACH.length}</b></div>
     <div style="margin-top:11px">${track(un.length/ACH.length*100)}</div>
     <div class="row sp" style="margin-top:10px"><span class="dim" style="font-size:12px">${fmtNum(tot)} flessioni totali</span><span class="dim" style="font-size:12px">${days} giorni allenati</span></div>
@@ -2028,7 +2039,7 @@ function watchCard(){
 const NAV=[['dash','home','Home'],['stats','stats','Stats'],['progress','trend','Progressi'],['hist','calendar','Storico'],['goals','target','Goals'],['rank','globe','Rank'],['profile','user','Profilo']];
 function render(){
   applyAccent();
-  const view=tab==='dash'?dash():tab==='stats'?stats():tab==='progress'?progress():tab==='hist'?hist():tab==='rank'?rank():tab==='profile'?profile():goals();
+  const view=tab==='dash'?dash():tab==='stats'?stats():tab==='progress'?progress():tab==='hist'?hist():tab==='rank'?rank():tab==='profile'?profile():tab==='cal'?streakPage():goals();
   document.getElementById('app').innerHTML=topbar()+view;
   document.getElementById('nav').innerHTML=drawer();
   syncScrollLock();
