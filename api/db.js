@@ -30,4 +30,36 @@ function isValidSeries(v) {
   return Array.isArray(v) && v.every((n) => Number.isInteger(n) && n >= 0 && n <= 10000);
 }
 
-module.exports = { getSql, json, isValidDate, isValidSeries };
+// Le tabelle del watch possono mancare se schema.sql non è stato rieseguito
+// dopo il loro arrivo. Le crea la prima volta che servono: stessa DDL di
+// schema.sql, idempotente, una sola volta per istanza della funzione.
+let _watchReady = null;
+function ensureWatchTables(sql) {
+  if (!_watchReady) {
+    _watchReady = (async () => {
+      await sql`
+        CREATE TABLE IF NOT EXISTS watch_reps (
+          day        DATE PRIMARY KEY,
+          reps       INT NOT NULL DEFAULT 0,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS watch_workouts (
+          day        DATE PRIMARY KEY,
+          reps       INT NOT NULL DEFAULT 0,
+          rest       INT NOT NULL DEFAULT 0,
+          start_ts   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          sets       JSONB NOT NULL DEFAULT '[]'::jsonb,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+    })().catch((e) => {
+      _watchReady = null;   // riprova alla prossima richiesta
+      throw e;
+    });
+  }
+  return _watchReady;
+}
+
+module.exports = { getSql, json, isValidDate, isValidSeries, ensureWatchTables };

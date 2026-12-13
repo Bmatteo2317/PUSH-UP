@@ -8,7 +8,7 @@
 //
 // Tabella attesa (vedi schema.sql): watch_reps(day DATE PK, reps INT, updated_at)
 
-const { getSql, json, isValidDate } = require('./db');
+const { getSql, json, isValidDate, ensureWatchTables } = require('./db');
 
 const MAX_REPS = 100000;
 
@@ -35,6 +35,14 @@ module.exports = async function handler(req, res) {
   }
 
   try {
+    // Primo uso: crea le tabelle del watch se il DB è più vecchio di schema.sql.
+    // Se non si può, il totale resta comunque leggibile/scrivibile.
+    try {
+      await ensureWatchTables(sql);
+    } catch (e) {
+      console.error('[api/watch] tabelle watch', e);
+    }
+
     if (req.method !== 'GET' && req.method !== 'POST') {
       res.setHeader('Allow', 'GET,POST,OPTIONS');
       return json(res, 405, { error: 'Metodo non supportato.' });

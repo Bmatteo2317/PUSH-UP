@@ -14,11 +14,10 @@ using Toybox.Lang;
 //    Connect: è così che l'attività mostra esercizi e muscle map.
 class Web {
 
-    // Dominio del sito (senza slash finale). Finché resta il segnaposto l'invio è
-    // spento e l'app usa solo Garmin Connect.
-    // Esempio: "https://pushup-tracker.vercel.app/api/watch"
-    static const API_URL = "https://TUO-APP.vercel.app/api/watch";
-    static const WORKOUT_URL = "https://TUO-APP.vercel.app/api/workout";
+    // Dominio di produzione del sito, sempre HTTPS. Connect IQ accetta solo
+    // richieste https e il telefono deve avere la connessione.
+    static const API_URL = "https://push-up-sigma.vercel.app/api/watch";
+    static const WORKOUT_URL = "https://push-up-sigma.vercel.app/api/workout";
 
     static var sClient as Web? = null;   // totale del giorno
     static var sWorkout as Web? = null;  // serie dell'allenamento
@@ -35,7 +34,7 @@ class Web {
 
     // Da chiamare a ogni flessione (e alla riapertura / uscita dall'app).
     static function rep(total as Lang.Number) as Void {
-        if (sClient == null && API_URL.find("TUO-APP") == null) {
+        if (sClient == null) {
             sClient = new Web();
         }
         var client = sClient;
@@ -49,7 +48,7 @@ class Web {
     static function workout(date as Lang.String, sets as Lang.String,
                             reps as Lang.Number, rest as Lang.Number,
                             startAt as Lang.Number) as Void {
-        if (sWorkout == null && WORKOUT_URL.find("TUO-APP") == null) {
+        if (sWorkout == null) {
             sWorkout = new Web();
         }
         var client = sWorkout;

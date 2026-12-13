@@ -9,7 +9,7 @@
 // L'upsert è idempotente: il watch rimanda lo stato completo a ogni serie
 // confermata e all'uscita, senza contare doppio.
 
-const { getSql, json, isValidDate } = require('./db');
+const { getSql, json, isValidDate, ensureWatchTables } = require('./db');
 
 const MAX_SETS = 60;
 const MAX_REPS = 100000;
@@ -89,6 +89,7 @@ module.exports = async function handler(req, res) {
   }
 
   try {
+    await ensureWatchTables(sql);   // primo uso: crea le tabelle se mancano
     const jsonSets = JSON.stringify(sets);
     if (start) {
       await sql`

@@ -85,11 +85,12 @@ Oltre alla sessione FIT, il watch manda il **totale di oggi** a `POST /api/watch
 (vedi [`api/watch.js`](../api/watch.js)). Non serve un'app companion: la richiesta la inoltra
 il telefono accoppiato tramite Garmin Connect.
 
-1. Nel sito, esegui di nuovo `schema.sql` in Neon (crea la tabella `watch_reps`, separata da
-   `workouts`: quello che inserisci dal telefono non viene sovrascritto).
+1. Le tabelle `watch_reps` e `watch_workouts` le crea da sola la funzione al primo uso
+   (`ensureWatchTables` in [`api/db.js`](../api/db.js)). `schema.sql` resta il modo esplicito
+   per crearle in anticipo dal SQL Editor di Neon.
 2. Deploy del sito su Vercel come già fai (`api/watch.js` fa parte dello stesso progetto).
-3. In [`source/Web.mc`](source/Web.mc) sostituisci il segnaposto con il tuo dominio:
-   `const API_URL = "https://TUO-APP.vercel.app/api/watch";`
+3. In [`source/Web.mc`](source/Web.mc) gli URL puntano al dominio di produzione:
+   `const API_URL = "https://push-up-sigma.vercel.app/api/watch";` (HTTPS obbligatorio).
 4. Ricompila (`./build.sh`) e ricopia il `.prg` sul watch.
 
 Si manda il totale, non il singolo +1, e l'endpoint fa upsert: una richiesta ripetuta o
@@ -101,7 +102,7 @@ totale del giorno viene comunque rimandato alla riapertura successiva.
 
 Verifica: nella **Home del sito** la card *Dal watch · Garmin* mostra le flessioni arrivate dal
 watch per il giorno visualizzato, con un pulsante per rileggerle. In alternativa apri
-`https://TUO-APP.vercel.app/api/watch?date=2026-11-30`, che risponde
+`https://push-up-sigma.vercel.app/api/watch?date=2026-11-30`, che risponde
 `{ "date": "2026-11-30", "reps": 42, "sets": 3, "rest": 125 }`.
 
 ### Terzo canale: serie → FIT con gli esercizi (import manuale)
@@ -143,7 +144,6 @@ di eseguire `schema.sql`; `/api/watch` continua a funzionare.
 
 Limiti di questa integrazione:
 
-- con il segnaposto `TUO-APP` lasciato in `API_URL` l'invio è spento (nessuna richiesta inutile);
 - serve il telefono accoppiato con Garmin Connect e la rete: da soli il watch non ha internet.
 
 Limiti della sessione FIT:
