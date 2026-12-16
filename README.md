@@ -72,22 +72,18 @@ pushup-tracker.html → originale (solo localStorage, tenuto per riferimento)
 
 L'interfaccia è un unico file, senza framework e senza richieste esterne a runtime.
 
-- **Palette** — base grafite `#07080a`, superfici a due livelli, hairline `rgba(255,255,255,.065)`,
-  accento volt `#c8f751` per le azioni primarie e i dati chiave. Ogni variante (Larghe, Strette, Diamond)
-  ha un colore semantico usato solo per indicatori, barre e chip.
-- **Tipografia** — Space Grotesk per titoli e numeri (tabular), Inter per il testo.
-  Font self-hosted in `fonts/`, quindi il layout resta identico anche offline.
+- **Palette** — base grafite `#07080a`, superfici a due livelli, hairline `rgba(255,255,255,.065)`, accento volt `#c8f751` per le azioni primarie e i dati chiave. Ogni variante (Larghe, Strette, Diamond) ha un colore semantico usato solo per indicatori, barre e chip.
+- **Tipografia** — Space Grotesk per titoli e numeri (tabular), Inter per il testo. Font self-hosted in `fonts/`, quindi il layout resta identico anche offline.
 - **Icone** — set SVG inline da 24px (`const P` in `index.html`), niente emoji nell'interfaccia.
-- **Componenti** — card a 18px di raggio, controlli a 46–54px di altezza per il touch,
-  segmented control, stepper numerico, bottom sheet per la serie rapida, barra di salvataggio sticky.
-- **Accessibilità** — focus visibile, `aria-label` sui controlli icona, contrasto testo ≥ 4.5:1,
-  rispetto di `prefers-reduced-motion`.
-- **Mobile-first** — colonna max 540px, aree sicure iOS (`safe-area-inset-*`), nessun `backdrop-filter`
-  (più fluido su dispositivi economici).
+- **Componenti** — card a 18px di raggio, controlli a 46–54px di altezza per il touch, segmented control, stepper numerico, bottom sheet per la serie rapida, barra di salvataggio sticky.
+- **Accessibilità** — focus visibile, `aria-label` sui controlli icona, contrasto testo ≥ 4.5:1, rispetto di `prefers-reduced-motion`.
+- **Mobile-first** — colonna max 540px, aree sicure iOS (`safe-area-inset-*`), nessun `backdrop-filter` (più fluido su dispositivi economici).
 
 ## API
 
 - `GET /api/workouts` → `{ "2026-09-01": {wide:[20,15], close:[10], diamond:[]} }`
+- `GET /api/pushup-streak` → `{ ok:true, days:["2026-09-01", ...] }` (giorni con almeno una flessione, da sito + watch; letto dal widget delle streak)
+- La Home `/` è servita da `/api/page` (index.html + `cloud-sync.js`), che tiene allineati i giorni del telefono con `/api/workouts`
 - `POST /api/workouts` body `{date:"YYYY-MM-DD", entry:{wide:[],close:[],diamond:[]}}` → upsert (totale 0 = cancella)
 - `DELETE /api/workouts?date=YYYY-MM-DD` → cancella giornata
 - `POST /api/watch` body `{date:"YYYY-MM-DD", reps:N}` → upsert del **totale del giorno** dal watch (idempotente, non tocca `workouts`)
@@ -119,5 +115,4 @@ solo aggregati anonimi, e solo se l'utente entra in classifica dal tab **Rank**.
 - `POST /api/publish` → upsert anonimo `{user_id, nickname, pb, totalAll, daysTrained, weekTotal, streakCur}`
   (pubblicato in fire-and-forget a ogni salvataggio, senza rallentare l'app)
 - `GET /api/leaderboard?by=day|week|total|streak&user_id=...&limit=10` → top-10 + rank/percentili
-- Frontend: tab Rank con opt-in, nickname, 4 card percentile ("superi il P%"), top-10 per metrica,
-  posizione personale e cache locale quando offline
+- Frontend: tab Rank con opt-in, nickname, 4 card percentile ("superi il P%"), top-10 per metrica, posizione personale e cache locale quando offline
