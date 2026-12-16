@@ -12,6 +12,7 @@
   var busy = false;
   var again = false;
   var timer = 0;
+  var retryTimer = 0;
 
   function readList() {
     try {
@@ -116,13 +117,29 @@
         }
       }
 
-      /* 4. Carica sul cloud i giorni del telefono diversi da quelli online. */
-      var localDays = Object.keys(db);
-      for (var k = 0; k < localDays.length; k++) {
-        var d = localDays[k];
-        if (pendingDel[d]) continue;
-        if (dayTot(db[d]) > 0 && !sameEntry(db[d], cloud[d])) await postCloud(d, db[d]);
+      /* 4. Carica sul cloud i giorni del telefono diversi da quelli online.
+         Prima i più recenti e 4 alla volta: oggi e ieri arrivano subito anche
+         se chiudi l'app dopo pochi secondi. */
+      var localDays = Object.keys(db)
+        .filter(function (d) {
+          return /^\d{4}-\d{2}-\d{2}$/.test(d) && !pendingDel[d]
+            && dayTot(db[d]) > 0 && !sameEntry(db[d], cloud[d]);
+        })
+        .sort()
+        .reverse();
+      var failed = 0;
+      var next = 0;
+      async function uploadWorker() {
+        while (next < localDays.length) {
+          var day = localDays[next++];
+          if (!(await postCloud(day, db[day]))) failed++;
+        }
       }
+      var workers = [];
+      var count = Math.min(4, localDays.length);
+      for (var w = 0; w < count; w++) workers.push(uploadWorker());
+      await Promise.all(workers);
+      if (failed > 0) retrySoon();
     } finally {
       busy = false;
       if (again) { again = false; schedule({}); }
@@ -132,6 +149,11 @@
   function schedule(opts) {
     if (timer) clearTimeout(timer);
     timer = setTimeout(function () { timer = 0; sync(opts || {}); }, 500);
+  }
+
+  function retrySoon() {
+    if (retryTimer) return;
+    retryTimer = setTimeout(function () { retryTimer = 0; sync({}); }, 5000);
   }
 
   /* Ogni salvataggio (anche import/ripristino) passa da persist(). */
