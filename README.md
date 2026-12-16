@@ -83,7 +83,7 @@ L'interfaccia è un unico file, senza framework e senza richieste esterne a runt
 
 - `GET /api/workouts` → `{ "2026-09-01": {wide:[20,15], close:[10], diamond:[]} }`
 - `GET /api/pushup-streak` → `{ ok:true, days:["2026-09-01", ...] }` (giorni con almeno una flessione, da sito + watch; letto dal widget delle streak)
-- La Home `/` è servita da `/api/page` (index.html + `cloud-sync.js`), che tiene allineati i giorni del telefono con `/api/workouts`
+- La Home viene costruita da `node build.js` in `dist/`: copia `index.html` e aggiunge `cloud-sync.js`, che tiene allineati i giorni del telefono con `/api/workouts`
 - `POST /api/workouts` body `{date:"YYYY-MM-DD", entry:{wide:[],close:[],diamond:[]}}` → upsert (totale 0 = cancella)
 - `DELETE /api/workouts?date=YYYY-MM-DD` → cancella giornata
 - `POST /api/watch` body `{date:"YYYY-MM-DD", reps:N}` → upsert del **totale del giorno** dal watch (idempotente, non tocca `workouts`)

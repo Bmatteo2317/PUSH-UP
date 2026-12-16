@@ -38,15 +38,16 @@ module.exports = async function handler(req, res) {
       WHERE COALESCE(jsonb_array_length(wide), 0)
           + COALESCE(jsonb_array_length("close"), 0)
           + COALESCE(jsonb_array_length(diamond), 0) > 0
+        AND workout_date >= DATE '2020-01-01'
     `;
     rows.forEach((r) => days.add(dayStr(r.day)));
 
     // Le tabelle del watch possono mancare se non le ha ancora create /api/watch.
     try {
       await ensureWatchTables(sql);
-      const w = await sql`SELECT day FROM watch_reps WHERE reps > 0`;
+      const w = await sql`SELECT day FROM watch_reps WHERE reps > 0 AND day >= DATE '2020-01-01'`;
       w.forEach((r) => days.add(dayStr(r.day)));
-      const ww = await sql`SELECT day FROM watch_workouts WHERE reps > 0`;
+      const ww = await sql`SELECT day FROM watch_workouts WHERE reps > 0 AND day >= DATE '2020-01-01'`;
       ww.forEach((r) => days.add(dayStr(r.day)));
     } catch (e) {
       console.error('[api/pushup-streak] watch', e);
